@@ -235,3 +235,10 @@ databaseChangeLog:
         - sqlFile:
             path: sql/migration-classes-code-etablissement-utilise.sql
             relativeToChangelogFile: false
+  - changeSet:
+      id: 34-acces-profil
+      author: db-init
+      changes:
+        - sqlFile:
+            path: sql/migration-acces-profil.sql
+            relativeToChangelogFile: false

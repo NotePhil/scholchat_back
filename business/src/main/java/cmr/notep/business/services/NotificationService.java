@@ -174,8 +174,15 @@ public class NotificationService {
 
     @Transactional
     public void createClassRejectedNotification(String classeId, String className, String professorId, String adminName) {
+        createClassRejectedNotification(classeId, className, professorId, adminName, null);
+    }
+
+    @Transactional
+    public void createClassRejectedNotification(String classeId, String className, String professorId, String adminName,
+                                                String motif) {
         saveNotification(professorId, "CLASS_VALIDATED", "Classe rejetée",
-                "Votre classe '" + className + "' a été rejetée par " + adminName,
+                "Votre classe '" + className + "' a été rejetée par " + adminName
+                        + (motif == null || motif.isBlank() ? "" : ". Motif : " + motif.trim()),
                 null, adminName, classeId, "CLASS");
         log.info("Class rejection notification sent to professor {}", professorId);
     }

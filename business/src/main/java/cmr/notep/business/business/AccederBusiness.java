@@ -67,9 +67,90 @@ public class AccederBusiness {
         this.notificationService = notificationService;
     }
 
+    public static final String PROFIL_ELEVE = "ELEVE";
+    public static final String PROFIL_PARENT = "PARENT";
+    public static final String PROFIL_PROFESSEUR = "PROFESSEUR";
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private cmr.notep.business.security.ProfesseurVerificationService professeurVerificationService;
+
+    /** ELEVE / PARENT / PROFESSEUR à partir d'un libellé de profil ou de rôle (STUDENT, ROLE_PROFESSOR…), sinon null. */
+    public static String normaliserProfil(String profil) {
+        if (profil == null || profil.isBlank()) return null;
+        return switch (profil.trim().toUpperCase(Locale.ROOT).replaceFirst("^ROLE_", "")) {
+            case "ELEVE", "STUDENT" -> PROFIL_ELEVE;
+            case "PARENT" -> PROFIL_PARENT;
+            case "PROFESSEUR", "PROFESSOR", "ENSEIGNANT", "TEACHER" -> PROFIL_PROFESSEUR;
+            default -> null;
+        };
+    }
+
+    /**
+     * Profil d'une demande : celui de la session du demandeur (profil actif), jamais déduit des autres profils
+     * du compte. Sans profil de session exploitable (ancien client, gestionnaire…) on retombe sur le type du compte.
+     */
+    private String resoudreProfil(String utilisateurId, boolean estParent, String profilDemande) {
+        if (estParent) return PROFIL_PARENT;
+        String profil = normaliserProfil(profilDemande);
+        // Un profil demandé que le compte ne possède pas (ex. répétiteur, que les clients rangent avec les
+        // professeurs) est ignoré : on retombe sur le type du compte.
+        if (PROFIL_PROFESSEUR.equals(profil) && !userSubtypeService.isProfesseur(utilisateurId)) profil = null;
+        if (PROFIL_ELEVE.equals(profil) && !userSubtypeService.isEleve(utilisateurId)
+                && (userSubtypeService.isRepetiteur(utilisateurId) || userSubtypeService.isGestionnaire(utilisateurId))) {
+            profil = null;
+        }
+        if (profil != null) return profil;
+        if (userSubtypeService.isProfesseur(utilisateurId) && professeurVerificationService.isValide(utilisateurId)) {
+            return PROFIL_PROFESSEUR;
+        }
+        if (userSubtypeService.isEleve(utilisateurId)) return PROFIL_ELEVE;
+        if (userSubtypeService.isParent(utilisateurId)) return PROFIL_PARENT;
+        // Répétiteur, gestionnaire… : pas de profil de classe, le rôle affiché reste le type du compte
+        return userSubtypeService.isRepetiteur(utilisateurId) || userSubtypeService.isGestionnaire(utilisateurId)
+                ? null : PROFIL_ELEVE;
+    }
+
+    /** Profil d'une demande enregistrée ; anciennes demandes (sans profil) : déduit comme avant du compte. */
+    private String profilDeDemande(DemandeAccesEntity demande) {
+        if (demande.isEstParent()) return PROFIL_PARENT;
+        String profil = normaliserProfil(demande.getProfil());
+        if (profil != null) return profil;
+        String id = demande.getUtilisateur().getId();
+        if (userSubtypeService.isProfesseur(id)) return PROFIL_PROFESSEUR;
+        if (userSubtypeService.isEleve(id)) return PROFIL_ELEVE;
+        if (userSubtypeService.isParent(id)) return PROFIL_PARENT;
+        return userSubtypeService.isRepetiteur(id) || userSubtypeService.isGestionnaire(id) ? null : PROFIL_ELEVE;
+    }
+
+    /** Rôle d'un membre DANS la classe : profil de son accès, sinon (accès ancien) type global du compte. */
+    private String profilDansClasse(AccederEntity acces) {
+        String profil = normaliserProfil(acces.getProfil());
+        if (profil != null) return profil;
+        String type = userSubtypeService.typeUtilisateur(acces.getUtilisateurId());
+        return type == null || "GESTIONNAIRE".equals(type) ? "UTILISATEUR" : type;
+    }
+
     public void demanderAcces(String utilisateurId, String classeId, String codeActivation, boolean estParent, String eleveAssocieId) throws SchoolException {
-        log.info("Demande d'accès de l'utilisateur {} à la classe {} (Parent: {}, Enfant: {})", 
-                utilisateurId, classeId, estParent, eleveAssocieId);
+        demanderAcces(utilisateurId, classeId, codeActivation, estParent, eleveAssocieId, null);
+    }
+
+    public void demanderAcces(String utilisateurId, String classeId, String codeActivation, boolean estParent,
+                              String eleveAssocieId, String profilDemande) throws SchoolException {
+        log.info("Demande d'accès de l'utilisateur {} à la classe {} (Parent: {}, Enfant: {}, Profil: {})",
+                utilisateurId, classeId, estParent, eleveAssocieId, profilDemande);
+
+        String profil = resoudreProfil(utilisateurId, estParent, profilDemande);
+        if (PROFIL_PROFESSEUR.equals(profil)) {
+            if (!userSubtypeService.isProfesseur(utilisateurId)) {
+                throw new SchoolException(SchoolErrorCode.INVALID_OPERATION,
+                        "Votre compte n'a pas de profil professeur.");
+            }
+            if (!professeurVerificationService.isValide(utilisateurId)) {
+                throw new SchoolException(SchoolErrorCode.INVALID_OPERATION,
+                        "Votre profil professeur n'est pas encore validé : vous ne pouvez pas rejoindre une classe "
+                                + "en tant que professeur pour le moment.");
+            }
+        }
 
         // Check if class exists and is active
         ClassesEntity classe = daoAccessorService.getRepository(ClassesRepository.class)
@@ -91,7 +172,7 @@ public class AccederBusiness {
         if (!classe.isAccesMajeur()) {
             // Rôles lus dans les tables filles : pour un compte multi-rôles (parent ET professeur),
             // le sous-type chargé par Hibernate est arbitraire.
-            boolean isProfesseur = userSubtypeService.isProfesseur(utilisateurId);
+            boolean isProfesseur = PROFIL_PROFESSEUR.equals(profil);
             boolean isParentUser  = estParent && userSubtypeService.isParent(utilisateurId);
             if (!isProfesseur && !isParentUser) {
                 throw new SchoolException(SchoolErrorCode.INVALID_OPERATION,
@@ -116,16 +197,22 @@ public class AccederBusiness {
         String beneficiaireId = pourEnfant ? eleveAssocieId : utilisateurId;
 
         // Restriction « Élèves max » de l'offre : demande pour un élève (ou un enfant) refusée si la classe est complète
-        if (eleveBeneficiaire(utilisateurId, estParent, eleveAssocieId) != null
+        if (eleveBeneficiaire(utilisateurId, profil, eleveAssocieId) != null
                 && !daoAccessorService.getRepository(AccederRepository.class).existsByUtilisateurIdAndClasseId(beneficiaireId, classeId)) {
             capaciteClasseService.verifierPlacePourDemande(classe);
         }
 
-        // Check if access already exists
+        // Check if access already exists. Exception : un membre (entré comme élève ou parent) qui possède un profil
+        // professeur validé peut demander l'accès EN TANT QUE PROFESSEUR pour obtenir le droit de publier.
         if (daoAccessorService.getRepository(AccederRepository.class)
                 .existsByUtilisateurIdAndClasseId(beneficiaireId, classeId)) {
-            throw new SchoolException(SchoolErrorCode.ALREADY_EXISTS,
-                    pourEnfant ? "Cet enfant a déjà accès à cette classe" : "L'utilisateur a déjà accès à cette classe");
+            boolean demandeDroitProfesseur = !pourEnfant && PROFIL_PROFESSEUR.equals(profil)
+                    && !daoAccessorService.getRepository(DroitPublicationRepository.class)
+                            .existsByUtilisateurIdAndClasseId(utilisateurId, classeId);
+            if (!demandeDroitProfesseur) {
+                throw new SchoolException(SchoolErrorCode.ALREADY_EXISTS,
+                        pourEnfant ? "Cet enfant a déjà accès à cette classe" : "L'utilisateur a déjà accès à cette classe");
+            }
         }
 
         // Demandes précédentes de ce demandeur pour cette classe ET ce bénéficiaire (enfant ou lui-même)
@@ -158,6 +245,7 @@ public class AccederBusiness {
         demande.setEtat(EtatDemandeAcces.EN_ATTENTE);
         demande.setEstParent(estParent);
         demande.setEleveAssocieId(eleveAssocieId);
+        demande.setProfil(profil);
 
         daoAccessorService.getRepository(DemandeAccesRepository.class).save(demande);
         log.info("Demande d'accès créée avec succès");
@@ -252,7 +340,8 @@ public class AccederBusiness {
         }
 
         // Restriction « Élèves max » de l'offre, AVANT tout effet de bord (activation du compte, rôles…)
-        String eleveConcerne = eleveBeneficiaire(demande.getUtilisateur().getId(), demande.isEstParent(),
+        String profil = profilDeDemande(demande);
+        String eleveConcerne = eleveBeneficiaire(demande.getUtilisateur().getId(), profil,
                 demande.getEleveAssocieId());
         if (eleveConcerne != null) {
             capaciteClasseService.verifierPlacePourApprobation(demande.getClasse(), eleveConcerne);
@@ -262,16 +351,22 @@ public class AccederBusiness {
         //    mot de passe temporaire, activation du compte, e-mail des identifiants.
         boolean compteActive = inscriptionClasseService.activerSiInscriptionClasse(demande.getUtilisateur(), demande.getClasse());
         //    Profil élève demandé par un compte existant (ajout de profil + code de classe) : rôle activé.
-        boolean demandeProfilEleve = !demande.isEstParent()
+        // (demande antérieure à la colonne profil : le rôle élève en attente d'activation fait foi)
+        boolean demandeProfilEleve = (PROFIL_ELEVE.equals(profil) || (demande.getProfil() == null && !demande.isEstParent()))
                 && inscriptionClasseService.activerRoleEleveSiDemande(demande.getUtilisateur(), demande.getClasse());
+        if (demandeProfilEleve && demande.getProfil() == null) {
+            profil = PROFIL_ELEVE;
+        }
 
-        // 1. Accorder l'accès principal
-        accorderAcces(demande.getUtilisateur().getId(), demande.getClasse().getId());
+        // 1. Accorder l'accès principal, sous le profil de la demande
+        accorderAcces(demande.getUtilisateur().getId(), demande.getClasse().getId(), profil);
 
-        // 2. Si le demandeur est un professeur, lui accorder automatiquement les droits de publication
-        //    (pas pour une demande faite au titre de parent, ni au titre d'élève, par un compte aussi professeur)
-        if (!demande.isEstParent() && !demandeProfilEleve
-                && userSubtypeService.isProfesseur(demande.getUtilisateur().getId())) {
+        // 2. Droits de publication : uniquement pour une demande faite EN TANT QUE PROFESSEUR par un professeur
+        //    validé. Un compte multi-profils qui rejoint la classe comme élève ou parent reste élève ou parent
+        //    dans cette classe, même s'il est professeur par ailleurs.
+        if (PROFIL_PROFESSEUR.equals(profil) && !demandeProfilEleve
+                && userSubtypeService.isProfesseur(demande.getUtilisateur().getId())
+                && professeurVerificationService.isValide(demande.getUtilisateur().getId())) {
             accorderDroitPublication(demande.getUtilisateur().getId(), demande.getClasse().getId());
         }
 
@@ -282,12 +377,12 @@ public class AccederBusiness {
             eleveId = demande.getEleveAssocieId();
             if (eleveId != null) {
                 // a. Accorder l'accès à l'élève
-                accorderAcces(eleveId, demande.getClasse().getId());
+                accorderAcces(eleveId, demande.getClasse().getId(), PROFIL_ELEVE);
 
                 // b. Créer la relation parent-élève
                 creerRelationParentEleve(demande.getUtilisateur().getId(), eleveId);
             }
-        } else if (userSubtypeService.isEleve(demande.getUtilisateur().getId())) {
+        } else if (PROFIL_ELEVE.equals(profil) && userSubtypeService.isEleve(demande.getUtilisateur().getId())) {
             eleveId = demande.getUtilisateur().getId();
         }
 
@@ -311,7 +406,7 @@ public class AccederBusiness {
                         .collect(Collectors.toList());
 
                 for (DemandeAccesEntity parentDemande : linkedParentRequests) {
-                    accorderAcces(parentDemande.getUtilisateur().getId(), parentDemande.getClasse().getId());
+                    accorderAcces(parentDemande.getUtilisateur().getId(), parentDemande.getClasse().getId(), PROFIL_PARENT);
                     creerRelationParentEleve(parentDemande.getUtilisateur().getId(), finalEleveId);
                     finaliserDemande(parentDemande);
                     // Le parent est prévenu comme pour une demande pour enfant approuvée (notification + e-mail)
@@ -365,24 +460,36 @@ public class AccederBusiness {
      * un professeur (un professeur qui rejoint une classe ne compte pas, sauf s'il a aussi un profil élève).
      * Null pour la demande d'un parent pour lui-même ou d'un professeur.
      */
-    private String eleveBeneficiaire(String utilisateurId, boolean estParent, String eleveAssocieId) {
-        if (estParent) {
+    private String eleveBeneficiaire(String utilisateurId, String profil, String eleveAssocieId) {
+        if (PROFIL_PARENT.equals(profil)) {
             return eleveAssocieId != null && !eleveAssocieId.isBlank() ? eleveAssocieId : null;
         }
-        if (userSubtypeService.isEleve(utilisateurId) || !userSubtypeService.isProfesseur(utilisateurId)) {
-            return utilisateurId;
-        }
-        return null;
+        // Sans profil de classe (répétiteur…) : compté comme avant, c'est-à-dire comme un non-professeur
+        return profil == null || PROFIL_ELEVE.equals(profil) ? utilisateurId : null;
     }
 
-    private void accorderAcces(String utilisateurId, String classeId) {
-        if (!daoAccessorService.getRepository(AccederRepository.class)
-                .existsByUtilisateurIdAndClasseId(utilisateurId, classeId)) {
+    /**
+     * Crée l'accès sous ce profil. Accès déjà présent : seul le passage à PROFESSEUR (demande « en tant que
+     * professeur » d'un membre) change le profil ; un accès n'est jamais rétrogradé par une autre demande.
+     */
+    private void accorderAcces(String utilisateurId, String classeId, String profil) {
+        AccederRepository repo = daoAccessorService.getRepository(AccederRepository.class);
+        AccederEntity existant = repo.findByUtilisateurIdAndClasseId(utilisateurId, classeId).orElse(null);
+        if (existant == null) {
             AccederEntity acces = new AccederEntity();
             acces.setUtilisateurId(utilisateurId);
             acces.setClasseId(classeId);
             acces.setDateAcces(new Date());
-            daoAccessorService.getRepository(AccederRepository.class).save(acces);
+            acces.setProfil(profil);
+            repo.save(acces);
+        } else if (PROFIL_PROFESSEUR.equals(profil) && !PROFIL_PROFESSEUR.equals(existant.getProfil())) {
+            existant.setProfil(PROFIL_PROFESSEUR);
+            repo.save(existant);
+        } else if (existant.getProfil() == null && profil != null
+                && !daoAccessorService.getRepository(DroitPublicationRepository.class)
+                        .existsByUtilisateurIdAndClasseId(utilisateurId, classeId)) {
+            existant.setProfil(profil);
+            repo.save(existant);
         }
     }
     private void accorderDroitPublication(String utilisateurId, String classeId) {
@@ -421,8 +528,7 @@ public class AccederBusiness {
         }
 
         // Vérifier si l'utilisateur a déjà accès (uniquement pour les non-professeurs)
-        boolean isProfesseur = !demande.isEstParent()
-                && userSubtypeService.isProfesseur(demande.getUtilisateur().getId());
+        boolean isProfesseur = PROFIL_PROFESSEUR.equals(profilDeDemande(demande));
         boolean hasAccess = false;
         // Demande d'un parent pour son enfant : c'est l'accès de l'enfant qui compte
         String beneficiaireId = demande.isEstParent() && demande.getEleveAssocieId() != null
@@ -504,14 +610,22 @@ public class AccederBusiness {
     public void retirerAcces(String utilisateurId, String classeId) throws SchoolException {
         log.info("Retirer l'accès de l'utilisateur {} à la classe {}", utilisateurId, classeId);
 
-        // Find the access record
-        AccederEntity acceder = daoAccessorService.getRepository(AccederRepository.class)
-                .findByUtilisateurIdAndClasseId(utilisateurId, classeId)
-                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND,
-                        "L'utilisateur n'a pas accès à cette classe"));
+        // L'accès d'un professeur tient en deux lignes : acceder (membre) et droit_publication (publier /
+        // modérer). L'une peut exister sans l'autre (droits attribués à la main, accès déjà retiré…) : on
+        // retire ce qui existe, et l'erreur n'est levée que s'il ne reste vraiment rien.
+        Optional<AccederEntity> acceder = daoAccessorService.getRepository(AccederRepository.class)
+                .findByUtilisateurIdAndClasseId(utilisateurId, classeId);
+        Optional<DroitPublicationEntity> droit = daoAccessorService.getRepository(DroitPublicationRepository.class)
+                .findByUtilisateurIdAndClasseId(utilisateurId, classeId);
+        boolean demandes = !daoAccessorService.getRepository(DemandeAccesRepository.class)
+                .findAllByUtilisateurIdAndClasseId(utilisateurId, classeId).isEmpty();
+        if (acceder.isEmpty() && droit.isEmpty() && !demandes) {
+            throw new SchoolException(SchoolErrorCode.NOT_FOUND, "L'utilisateur n'a pas accès à cette classe");
+        }
 
-        // Delete access
-        daoAccessorService.getRepository(AccederRepository.class).delete(acceder);
+        acceder.ifPresent(a -> daoAccessorService.getRepository(AccederRepository.class).delete(a));
+        // Sans cela le professeur restait listé (et gardait le droit de publier) après « Retirer l'accès »
+        droit.ifPresent(d -> daoAccessorService.getRepository(DroitPublicationRepository.class).delete(d));
 
         // Delete all access requests (any state) for this user+class
         daoAccessorService.getRepository(DemandeAccesRepository.class)
@@ -564,11 +678,34 @@ public class AccederBusiness {
         return daoAccessorService.getRepository(AccederRepository.class)
                 .findByClasseId(classeId)
                 .stream()
-                .map(acceder -> mapUtilisateursEntityToModele(acceder.getUtilisateur()))
+                .map(acceder -> mapUtilisateursEntityToModele(acceder.getUtilisateur(), profilDansClasse(acceder)))
                 .collect(Collectors.toList());
     }
     public List<Classes> obtenirClassesAccessibles(String utilisateurId) throws SchoolException {
-        log.info("Obtenir toutes les classes accessibles par l'utilisateur {}", utilisateurId);
+        return obtenirClassesAccessibles(utilisateurId, null);
+    }
+
+    /**
+     * Une session élève ou parent ne liste que les classes rejointes sous ce profil : les classes où le même
+     * compte enseigne (profil PROFESSEUR, ou accès ancien d'un modérateur / créateur / titulaire de droits)
+     * appartiennent à son profil professeur.
+     */
+    private boolean visiblePourProfil(AccederEntity acces, String profilSession) {
+        if (!PROFIL_ELEVE.equals(profilSession) && !PROFIL_PARENT.equals(profilSession)) return true;
+        String profil = normaliserProfil(acces.getProfil());
+        if (profil != null) return profil.equals(profilSession);
+        ClassesEntity classe = acces.getClasse();
+        if (classe == null) return true;
+        String id = acces.getUtilisateurId();
+        boolean enseigne = (classe.getModerator() != null && id.equals(classe.getModerator().getId()))
+                || id.equals(classe.getCreatorId())
+                || daoAccessorService.getRepository(DroitPublicationRepository.class)
+                        .existsByUtilisateurIdAndClasseId(id, classe.getId());
+        return !enseigne;
+    }
+
+    public List<Classes> obtenirClassesAccessibles(String utilisateurId, String profilSession) throws SchoolException {
+        log.info("Obtenir toutes les classes accessibles par l'utilisateur {} (profil de session {})", utilisateurId, profilSession);
 
         // Verify user exists
         if (!daoAccessorService.getRepository(UtilisateursRepository.class).existsById(utilisateurId)) {
@@ -578,6 +715,7 @@ public class AccederBusiness {
         return daoAccessorService.getRepository(AccederRepository.class)
                 .findByUtilisateurId(utilisateurId)
                 .stream()
+                .filter(acceder -> visiblePourProfil(acceder, profilSession))
                 .map(acceder -> dozerMapperBean.map(acceder.getClasse(), Classes.class))
                 .collect(Collectors.toList());
     }
@@ -604,7 +742,7 @@ public class AccederBusiness {
                         log.warn("Utilisateur non trouvé pour l'accès: {}", acceder);
                         return null;
                     }
-                    return mapUtilisateursEntityToModele(acceder.getUtilisateur());
+                    return mapUtilisateursEntityToModele(acceder.getUtilisateur(), profilDansClasse(acceder));
                 })
                 .filter(Objects::nonNull)
                 .distinct()
@@ -612,8 +750,9 @@ public class AccederBusiness {
     }
 
 
-    private Utilisateurs mapUtilisateursEntityToModele(UtilisateursEntity entity) {
-        String type = userSubtypeService.typeUtilisateur(entity.getId());
+    private Utilisateurs mapUtilisateursEntityToModele(UtilisateursEntity entity, String type) {
+        // Compte multi-profils : le sous-type chargé par Hibernate peut ne pas être celui du profil dans la
+        // classe ; Dozer ne copie alors que les champs communs, ce qui suffit à ces listes.
         if ("PROFESSEUR".equals(type)) {
             return dozerMapperBean.map(entity, Professeurs.class);
         } else if ("ELEVE".equals(type)) {
@@ -654,8 +793,13 @@ public class AccederBusiness {
     private DemandeAccesDto convertToDto(DemandeAccesEntity entity) {
         UtilisateursEntity u = entity.getUtilisateur();
         // Demande faite au titre de parent : type PARENT, même si le compte a aussi un autre rôle.
-        String type = entity.isEstParent() && userSubtypeService.isParent(u.getId())
-                ? "PARENT" : userSubtypeService.typeUtilisateur(u.getId());
+        // Profil de la demande (profil actif du demandeur), pas le type global du compte : un compte gestionnaire +
+        // élève + professeur qui demande en tant qu'élève est affiché « Élève ».
+        String type = normaliserProfil(entity.getProfil());
+        if (type == null) {
+            type = entity.isEstParent() && userSubtypeService.isParent(u.getId())
+                    ? "PARENT" : userSubtypeService.typeUtilisateur(u.getId());
+        }
         if (type == null || "GESTIONNAIRE".equals(type)) type = "UTILISATEUR";
         // Demande d'un parent pour son enfant : enfant concerné (« pour l'enfant … » côté professeur)
         UtilisateursEntity enfant = entity.getEleveAssocieId() == null || entity.getEleveAssocieId().isBlank() ? null
@@ -712,7 +856,7 @@ public class AccederBusiness {
         return daoAccessorService.getRepository(AccederRepository.class)
                 .findByClasseId(classeId)
                 .stream()
-                .map(acceder -> mapToUtilisateurSimpleDto(acceder.getUtilisateur(), details))
+                .map(acceder -> mapToUtilisateurSimpleDto(acceder, details))
                 .collect(Collectors.toList());
     }
 
@@ -742,21 +886,33 @@ public class AccederBusiness {
                         log.warn("Utilisateur non trouvé pour l'accès: {}", acceder);
                         return null;
                     }
-                    return mapToUtilisateurSimpleDto(acceder.getUtilisateur(), details);
+                    return mapToUtilisateurSimpleDto(acceder, details);
                 })
                 .filter(Objects::nonNull)
                 .distinct()
                 .collect(Collectors.toList());
     }
 
-    private UtilisateurSimpleDto mapToUtilisateurSimpleDto(UtilisateursEntity entity, boolean details) {
+    private UtilisateurSimpleDto mapToUtilisateurSimpleDto(AccederEntity acces, boolean details) {
+        UtilisateursEntity entity = acces.getUtilisateur();
         UtilisateurSimpleDto dto = new UtilisateurSimpleDto();
         dto.setId(entity.getId());
         dto.setNom(entity.getNom());
         dto.setPrenom(entity.getPrenom());
         dto.setEmail(entity.getEmail());
-        String type = userSubtypeService.typeUtilisateur(entity.getId());
-        dto.setTypeUtilisateur(type == null || "GESTIONNAIRE".equals(type) ? "UTILISATEUR" : type);
+        // Rôle DANS la classe (profil de l'accès), pas le type global du compte
+        dto.setTypeUtilisateur(profilDansClasse(acces));
+        // Droits effectifs dans la classe (lisibles par tous les membres : ils conditionnent ce que chacun voit)
+        DroitPublicationEntity droit = daoAccessorService.getRepository(DroitPublicationRepository.class)
+                .findByUtilisateurIdAndClasseId(entity.getId(), acces.getClasseId()).orElse(null);
+        // Le modérateur principal et le créateur de la classe publient et modèrent d'office
+        ClassesEntity classeMembre = acces.getClasse();
+        boolean responsable = classeMembre != null
+                && ((classeMembre.getModerator() != null && entity.getId().equals(classeMembre.getModerator().getId()))
+                        || entity.getId().equals(classeMembre.getCreatorId()))
+                && PROFIL_PROFESSEUR.equals(profilDansClasse(acces));
+        dto.setPeutPublier(responsable || (droit != null && (droit.isPeutPublier() || droit.isPeutModerer())));
+        dto.setPeutModerer(responsable || (droit != null && droit.isPeutModerer()));
         if (details) {
             dto.setEtat(entity.getEtat() != null ? entity.getEtat().name() : null);
             dto.setTelephone(entity.getTelephone());

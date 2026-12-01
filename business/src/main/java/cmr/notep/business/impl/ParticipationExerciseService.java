@@ -56,6 +56,22 @@ public class ParticipationExerciseService implements ParticipationExerciseApi {
     }
 
     @Override
+    public List<ParticipationExerciseResponseDTO> obtenirGrilleNotationDirecte(String exerciseProgrammerId) {
+        accessControl.requireExerciseProgrammeTeacher(exerciseProgrammerId);
+        log.info("Grille de notation directe pour l'exercice programmé: {}", exerciseProgrammerId);
+        return participationExerciseBusiness.obtenirGrilleNotationDirecte(exerciseProgrammerId);
+    }
+
+    @Override
+    public ParticipationExerciseResponseDTO noterDirectement(ParticipationExerciseRequestDTO participation) {
+        accessControl.requireExerciseProgrammeTeacher(participation.getExerciseProgrammerId());
+        log.info("Notation directe de l'élève {} pour l'exercice programmé {}",
+                participation.getUtilisateurId(), participation.getExerciseProgrammerId());
+        return participationExerciseBusiness.noterDirectement(participation,
+                currentUser.currentUser().orElse(null));
+    }
+
+    @Override
     public List<ParticipationExerciseResponseDTO> obtenirParticipationsEnAttenteCorrection(String exerciseProgrammerId) {
         accessControl.requireExerciseProgrammeTeacher(exerciseProgrammerId);
         log.info("Récupération des participations EN_ATTENTE_CORRECTION pour l'exercice: {}", exerciseProgrammerId);

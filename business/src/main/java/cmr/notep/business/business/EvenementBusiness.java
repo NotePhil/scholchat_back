@@ -236,7 +236,10 @@ public class EvenementBusiness {
             existing.setTitre(evenement.getTitre());
             existing.setDescription(evenement.getDescription());
             existing.setLieu(evenement.getLieu());
-            existing.setEtat(evenement.getEtat());
+            // État absent de la requête : on garde l'état actuel (la colonne est obligatoire)
+            if (evenement.getEtat() != null) {
+                existing.setEtat(evenement.getEtat());
+            }
             existing.setHeureDebut(evenement.getHeureDebut());
             existing.setHeureFin(evenement.getHeureFin());
             existing.setVisibility(evenement.getVisibility());

@@ -23,7 +23,10 @@ public interface AccederApi {
             @RequestParam String classeId,
             @RequestParam String codeActivation,
             @RequestParam(required = false, defaultValue = "false") boolean estParent,
-            @RequestParam(required = false) String eleveAssocieId
+            @RequestParam(required = false) String eleveAssocieId,
+            // Profil sous lequel la demande est faite (ELEVE / PARENT / PROFESSEUR) ; par défaut le profil actif
+            // de la session.
+            @RequestParam(required = false) String profil
     );
 
     @PostMapping(

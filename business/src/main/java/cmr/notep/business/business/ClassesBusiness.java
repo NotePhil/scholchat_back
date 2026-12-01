@@ -107,8 +107,10 @@ public class ClassesBusiness {
             contratBusiness.verifierQuotaEtablissement(etablissement.getId(), true);
 
             classesEntity.setEtablissement(etablissement);
-            // Only professors need approval, others get ACTIF directly
-            classesEntity.setEtat(moderator != null ? EtatClasse.EN_ATTENTE_APPROBATION : EtatClasse.ACTIF);
+            // Validation par l'établissement seulement si son option « Validation nouvelle classe » est
+            // activée (et que la classe est créée par un professeur) ; sinon la classe est active d'emblée.
+            classesEntity.setEtat(validationRequise(etablissement, moderator)
+                    ? EtatClasse.EN_ATTENTE_APPROBATION : EtatClasse.ACTIF);
             classesEntity.setPaymentRequired(false);
             token = tokenService.generateClassToken();
 
@@ -140,7 +142,13 @@ public class ClassesBusiness {
         
         // Send email only if professor created the class
         if (etablissement != null && moderator != null && etablissement.isOptionEnvoiMailNewClasse() && etablissement.getEmail() != null) {
-            sendApprovalRequestEmail(savedEntity, etablissement);
+            // Une panne du serveur de messagerie ne doit pas faire échouer la création de la classe :
+            // le gestionnaire reçoit de toute façon la notification dans l'application.
+            try {
+                sendApprovalRequestEmail(savedEntity, etablissement);
+            } catch (Exception e) {
+                log.error("E-mail de demande de validation non envoyé pour la classe {} : {}", savedEntity.getId(), e.getMessage());
+            }
         }
 
         // Notify gestionnaire and professor when class is pending approval
@@ -190,7 +198,7 @@ public class ClassesBusiness {
             }
         }
 
-        String message = moderator != null
+        String message = savedEntity.getEtat() == EtatClasse.EN_ATTENTE_APPROBATION
             ? "Classe créée en attente de validation"
             : "Classe créée et activée";
 
@@ -274,9 +282,9 @@ public class ClassesBusiness {
         // Set class state based on context
         if (classesEntity.getEtat() == null) {
             if (etablissement != null) {
-                // If created by a professor (has moderator), set to pending approval
-                // If created independently (no moderator), set to active
-                classesEntity.setEtat(moderator != null ? EtatClasse.EN_ATTENTE_APPROBATION : EtatClasse.ACTIF);
+                // En attente seulement si l'établissement exige la validation des nouvelles classes
+                classesEntity.setEtat(validationRequise(etablissement, moderator)
+                        ? EtatClasse.EN_ATTENTE_APPROBATION : EtatClasse.ACTIF);
             } else {
                 // No establishment - set to active (payment required)
                 classesEntity.setEtat(EtatClasse.ACTIF);
@@ -559,7 +567,7 @@ public class ClassesBusiness {
                 notificationService.createClassRejectedNotification(
                         classe.getId(), classe.getNom(),
                         classe.getModerator().getId(),
-                        "Administration");
+                        "Administration", motif);
             }
         } catch (Exception e) {
             log.error("Error sending class rejection notification: {}", e.getMessage());
@@ -712,6 +720,11 @@ public class ClassesBusiness {
             throw new SchoolException(SchoolErrorCode.OPERATION_INTERDITE, 
                 "Code unique invalide pour cet établissement");
         }
+    }
+
+    /** Une classe créée par un professeur attend la validation de l'établissement seulement si celui-ci l'exige. */
+    private static boolean validationRequise(EtablissementEntity etablissement, Object moderator) {
+        return etablissement != null && moderator != null && etablissement.isOptionEnvoiMailNewClasse();
     }
 
     private void handleClassCreationEmail(ClassesEntity classe, EtablissementEntity etablissement) {

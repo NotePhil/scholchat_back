@@ -43,4 +43,8 @@ public class DemandeAccesEntity {
 
     @Column(name = "eleve_associe_id")
     private String eleveAssocieId;
+
+    /** Profil actif du demandeur au moment de la demande : ELEVE, PARENT ou PROFESSEUR (null = ancienne demande). */
+    @Column(name = "profil")
+    private String profil;
 }

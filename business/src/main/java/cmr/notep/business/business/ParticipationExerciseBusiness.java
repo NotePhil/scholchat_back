@@ -186,6 +186,109 @@ public class ParticipationExerciseBusiness {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Élèves des classes de l'exercice programmé (rôle élève DANS la classe : un professeur ou un parent membre
+     * n'est pas noté), triés par nom.
+     */
+    private java.util.Map<String, UtilisateursEntity> elevesDeLExercice(ExerciseProgrammerEntity ep) {
+        java.util.Map<String, UtilisateursEntity> eleves = new java.util.LinkedHashMap<>();
+        if (ep.getClassesDiffusees() == null) return eleves;
+        cmr.notep.ressourcesjpa.repository.AccederRepository accederRepo =
+                daoAccessorService.getRepository(cmr.notep.ressourcesjpa.repository.AccederRepository.class);
+        UtilisateursRepository userRepo = daoAccessorService.getRepository(UtilisateursRepository.class);
+        ep.getClassesDiffusees().forEach(classe -> accederRepo.findByClasseId(classe.getId()).forEach(acces -> {
+            String profil = AccederBusiness.normaliserProfil(acces.getProfil());
+            boolean eleve = profil != null ? AccederBusiness.PROFIL_ELEVE.equals(profil)
+                    : userRepo.hasEleveRow(acces.getUtilisateurId());
+            if (eleve && acces.getUtilisateur() != null) {
+                eleves.putIfAbsent(acces.getUtilisateurId(), acces.getUtilisateur());
+            }
+        }));
+        return eleves;
+    }
+
+    public List<ParticipationExerciseResponseDTO> obtenirGrilleNotationDirecte(String exerciseProgrammerId) {
+        ExerciseProgrammerEntity ep = daoAccessorService.getRepository(ExerciseProgrammerRepository.class)
+                .findById(exerciseProgrammerId)
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Exercice programmé introuvable"));
+        java.util.Map<String, ParticiperExoEntity> participations = daoAccessorService
+                .getRepository(ParticiperExoRepository.class).findByExerciseProgrammerId(exerciseProgrammerId).stream()
+                .collect(Collectors.toMap(p -> p.getUtilisateur().getId(), p -> p, (a, b) -> a));
+        java.util.Map<String, UtilisateursEntity> eleves = elevesDeLExercice(ep);
+        // Un élève qui a une copie mais a quitté la classe reste visible
+        participations.values().forEach(p -> eleves.putIfAbsent(p.getUtilisateur().getId(), p.getUtilisateur()));
+        return eleves.values().stream()
+                .map(eleve -> {
+                    ParticiperExoEntity p = participations.get(eleve.getId());
+                    if (p != null) return mapToResponseDTO(p);
+                    return ParticipationExerciseResponseDTO.builder()
+                            .utilisateurId(eleve.getId())
+                            .utilisateurNom(eleve.getNom())
+                            .utilisateurPrenom(eleve.getPrenom())
+                            .exerciseProgrammerId(ep.getId())
+                            .exerciseProgrammerNom(ep.getExercise() != null ? ep.getExercise().getNom() : null)
+                            .build();
+                })
+                .sorted(java.util.Comparator.comparing(
+                        d -> ((d.getUtilisateurNom() == null ? "" : d.getUtilisateurNom()) + " "
+                                + (d.getUtilisateurPrenom() == null ? "" : d.getUtilisateurPrenom())).toLowerCase()))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Note + appréciation saisies directement par le professeur (évaluation sur papier) : la participation est
+     * créée si l'élève n'a rien rendu en ligne, et passe à CORRIGE.
+     */
+    public ParticipationExerciseResponseDTO noterDirectement(ParticipationExerciseRequestDTO requestDTO,
+                                                            UtilisateursEntity professeur) {
+        if (requestDTO.getUtilisateurId() == null || requestDTO.getExerciseProgrammerId() == null) {
+            throw new SchoolException(SchoolErrorCode.INVALID_INPUT, "Élève et exercice requis");
+        }
+        String note = requestDTO.getNote() == null ? "" : requestDTO.getNote().trim();
+        if (note.isEmpty()) {
+            throw new SchoolException(SchoolErrorCode.INVALID_INPUT, "La note est obligatoire");
+        }
+        ExerciseProgrammerEntity ep = daoAccessorService.getRepository(ExerciseProgrammerRepository.class)
+                .findById(requestDTO.getExerciseProgrammerId())
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Exercice programmé introuvable"));
+        ParticiperExoRepository repository = daoAccessorService.getRepository(ParticiperExoRepository.class);
+        ParticiperExoEntity participation = repository
+                .findByUtilisateurIdAndExerciseProgrammerId(requestDTO.getUtilisateurId(), ep.getId())
+                .orElse(null);
+        if (participation == null) {
+            UtilisateursEntity eleve = elevesDeLExercice(ep).get(requestDTO.getUtilisateurId());
+            if (eleve == null) {
+                throw new SchoolException(SchoolErrorCode.INVALID_OPERATION,
+                        "Cet utilisateur n'est pas un élève des classes de cet exercice");
+            }
+            participation = new ParticiperExoEntity();
+            participation.setId(new ParticiperExoId(eleve.getId(), ep.getId()));
+            participation.setUtilisateur(eleve);
+            participation.setExerciseProgrammer(ep);
+            participation.setDateDebut(new Date());
+        }
+        participation.setNote(note);
+        participation.setAppreciation(requestDTO.getAppreciation() == null || requestDTO.getAppreciation().isBlank()
+                ? null : requestDTO.getAppreciation().trim());
+        participation.setEtatSoumission(EtatSoumission.CORRIGE);
+        if (participation.getDateSoumission() == null) {
+            participation.setDateSoumission(new Date());
+        }
+        ParticiperExoEntity saved = repository.save(participation);
+
+        try {
+            String nomProf = professeur == null ? "Votre professeur"
+                    : ((professeur.getPrenom() == null ? "" : professeur.getPrenom()) + " "
+                            + (professeur.getNom() == null ? "" : professeur.getNom())).trim();
+            notificationService.createCorrectionDisponibleNotification(ep.getId(),
+                    ep.getExercise() != null ? ep.getExercise().getNom() : "", saved.getUtilisateur().getId(),
+                    professeur != null ? professeur.getId() : null, nomProf, note);
+        } catch (Exception e) {
+            log.error("Notification de note non envoyée : {}", e.getMessage());
+        }
+        return mapToResponseDTO(saved);
+    }
+
     public void supprimerParticipation(String utilisateurId, String exerciseProgrammerId) {
         log.info("Suppression de la participation de l'utilisateur {} à l'exercice {}",
                 utilisateurId, exerciseProgrammerId);

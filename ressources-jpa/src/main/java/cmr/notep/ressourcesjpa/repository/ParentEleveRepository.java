@@ -30,11 +30,16 @@ public interface ParentEleveRepository extends JpaRepository<ParentEleveEntity, 
     /**
      * Le parent a-t-il au moins un enfant accepté dans une classe (ligne acceder de l'enfant) ? Les comptes parent
      * approuvés avant l'inscription par enfants (accès du parent lui-même à une classe) comptent aussi : dans le
-     * processus actuel, le parent n'obtient un accès qu'avec l'acceptation d'un de ses enfants.
+     * processus actuel, le parent n'obtient un accès qu'avec l'acceptation d'un de ses enfants. Un suivi d'enfant
+     * majeur accepté compte aussi.
      */
     @Query(value = "SELECT EXISTS (SELECT 1 FROM ressources.parent_eleve pe JOIN ressources.acceder a "
             + "ON a.utilisateur_id = pe.eleve_id WHERE pe.parent_id = :parentId) "
-            + "OR EXISTS (SELECT 1 FROM ressources.acceder a WHERE a.utilisateur_id = :parentId)", nativeQuery = true)
+            + "OR EXISTS (SELECT 1 FROM ressources.acceder a WHERE a.utilisateur_id = :parentId) "
+            // Suivi d'un enfant majeur accepté par le professeur : le parent est validé, même si l'enfant a
+            // depuis changé de profil dans la classe.
+            + "OR EXISTS (SELECT 1 FROM ressources.demandes_lien_parent d WHERE d.parent_id = :parentId "
+            + "AND d.etat = 'ACCEPTEE')", nativeQuery = true)
     boolean parentAEnfantValide(@Param("parentId") String parentId);
 
     @Transactional

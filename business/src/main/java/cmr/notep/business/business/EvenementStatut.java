@@ -15,7 +15,7 @@ import java.util.Collection;
  * <ul>
  *   <li>{@code PLANIFIE} avant le début ;</li>
  *   <li>{@code EN_COURS} entre le début et la fin ;</li>
- *   <li>{@code PASSE} après la fin — sans fin : après le jour du début (dans le fuseau de l'appelant) ;</li>
+ *   <li>{@code PASSE} après la fin — sans date de fin : jamais (l'événement reste en cours) ;</li>
  *   <li>{@code ANNULE} reste {@code ANNULE}.</li>
  * </ul>
  */
@@ -35,10 +35,8 @@ public final class EvenementStatut {
         if (finUtc != null && !finUtc.isBefore(debutUtc)) {
             return maintenantUtc.isAfter(finUtc) ? PASSE : EN_COURS;
         }
-        // Pas de fin : en cours jusqu'à la fin du jour du début (jour vu par l'utilisateur).
-        ZoneId z = zone != null ? zone : java.time.ZoneOffset.UTC;
-        return ServerDateTimes.inZone(maintenantUtc, z).toLocalDate()
-                .isAfter(ServerDateTimes.inZone(debutUtc, z).toLocalDate()) ? PASSE : EN_COURS;
+        // Pas de date de fin : l'événement n'est jamais « terminé » de lui-même, il reste en cours une fois commencé.
+        return EN_COURS;
     }
 
     /** Renseigne {@link Evenement#setStatut} (et rien d'autre) ; renvoie l'événement. */

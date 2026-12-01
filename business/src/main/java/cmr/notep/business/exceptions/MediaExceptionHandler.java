@@ -66,6 +66,9 @@ public class MediaExceptionHandler {
             case ELEVE_INTROUVABLE: // enfant majeur : aucun compte élève avec cet e-mail
                 return HttpStatus.NOT_FOUND;
             case INVALID_INPUT:
+            // Refus métier (code de classe erroné, opération non permise pour ce compte…) : 400, pas 500
+            case INVALID_OPERATION:
+            case INVALID_CODE:
             case INVALID_TOKEN:
             // Inscription parent / élève avec code de classe
             case CODE_CLASSE_REQUIS:

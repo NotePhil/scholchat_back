@@ -31,4 +31,12 @@ public class AccederEntity {
 
     @Column(name = "date_acces")
     private Date dateAcces;
+
+    /**
+     * Profil sous lequel l'accès à la classe a été accordé : ELEVE, PARENT ou PROFESSEUR. Un même compte peut
+     * porter plusieurs profils ; c'est celui de la demande qui fixe son rôle DANS cette classe. Null pour les
+     * accès antérieurs à la colonne (on retombe alors sur le type global du compte).
+     */
+    @Column(name = "profil")
+    private String profil;
 }

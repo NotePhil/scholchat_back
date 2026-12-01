@@ -41,13 +41,13 @@ public class DroitPublicationBusiness {
         // Verify class exists (any status)
         ClassesEntity classe = daoAccessorService.getRepository(ClassesRepository.class)
                 .findById(classeId)
-                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Class not found"));
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Classe introuvable"));
 
         // Check if rights already exist
         if (daoAccessorService.getRepository(DroitPublicationRepository.class)
                 .existsByUtilisateurIdAndClasseId(utilisateurId, classeId)) {
             throw new SchoolException(SchoolErrorCode.ALREADY_EXISTS,
-                    "User already has publication rights for this class");
+                    "Cet utilisateur a déjà des droits dans cette classe");
         }
 
         createPublicationRight(utilisateurId, classeId, utilisateur, classe, peutPublier, peutModerer);
@@ -56,12 +56,12 @@ public class DroitPublicationBusiness {
     private UtilisateursEntity verifyUserIsProfessor(String userId) throws SchoolException {
         UtilisateursEntity user = daoAccessorService.getRepository(UtilisateursRepository.class)
                 .findById(userId)
-                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "User not found"));
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Utilisateur introuvable"));
 
         // Rôle lu dans la table professeurs : le sous-type chargé est arbitraire pour un compte multi-rôles
         if (!userSubtypeService.isProfesseur(userId)) {
             throw new SchoolException(SchoolErrorCode.INVALID_OPERATION,
-                    "Only professors can have publication rights");
+                    "Seul un compte ayant un profil professeur peut recevoir le droit de publier ou de modérer");
         }
         return user;
     }
@@ -91,7 +91,7 @@ public class DroitPublicationBusiness {
         DroitPublicationEntity droit = daoAccessorService.getRepository(DroitPublicationRepository.class)
                 .findByUtilisateurIdAndClasseId(utilisateurId, classeId)
                 .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND,
-                        "Publication rights not found"));
+                        "Cet utilisateur n'a aucun droit de publication dans cette classe"));
 
         droit.setPeutPublier(peutPublier);
         droit.setPeutModerer(peutModerer);
@@ -106,7 +106,7 @@ public class DroitPublicationBusiness {
         DroitPublicationEntity droit = daoAccessorService.getRepository(DroitPublicationRepository.class)
                 .findByUtilisateurIdAndClasseId(utilisateurId, classeId)
                 .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND,
-                        "Publication rights not found"));
+                        "Cet utilisateur n'a aucun droit de publication dans cette classe"));
 
         daoAccessorService.getRepository(DroitPublicationRepository.class).delete(droit);
         log.info("Publication rights successfully removed");
@@ -117,7 +117,7 @@ public class DroitPublicationBusiness {
 
         // Verify class exists (any status)
         if (!daoAccessorService.getRepository(ClassesRepository.class).existsById(classeId)) {
-            throw new SchoolException(SchoolErrorCode.NOT_FOUND, "Class not found");
+            throw new SchoolException(SchoolErrorCode.NOT_FOUND, "Classe introuvable");
         }
 
         return daoAccessorService.getRepository(DroitPublicationRepository.class)
@@ -159,7 +159,7 @@ public class DroitPublicationBusiness {
         // Verify user exists
         UtilisateursEntity utilisateur = daoAccessorService.getRepository(UtilisateursRepository.class)
                 .findById(utilisateurId)
-                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "User not found"));
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Utilisateur introuvable"));
 
         if (Boolean.TRUE.equals(utilisateur.getAdmin())) {
             return getAllClassesForAdmin();
@@ -239,7 +239,7 @@ public class DroitPublicationBusiness {
 
         daoAccessorService.getRepository(UtilisateursRepository.class)
                 .findById(utilisateurId)
-                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "User not found"));
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Utilisateur introuvable"));
 
         ClassesRepository classesRepository = daoAccessorService.getRepository(ClassesRepository.class);
         // Ordre d'insertion conservé : créées/modérées d'abord, puis droits accordés

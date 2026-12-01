@@ -39,6 +39,27 @@ public interface ParticipationExerciseApi {
     @ResponseStatus(HttpStatus.OK)
     List<ParticipationExerciseResponseDTO> obtenirParticipationsParExercise(@PathVariable String exerciseProgrammerId);
 
+    /**
+     * Notation directe (évaluation faite sur papier, sans questions en ligne) : tous les élèves des classes de
+     * l'exercice programmé, avec leur note / appréciation si déjà saisies (etatSoumission null = pas encore noté
+     * et aucune copie en ligne).
+     */
+    @GetMapping(
+            path = "/exercise/{exerciseProgrammerId}/notation-directe",
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    @ResponseStatus(HttpStatus.OK)
+    List<ParticipationExerciseResponseDTO> obtenirGrilleNotationDirecte(@PathVariable String exerciseProgrammerId);
+
+    /** Le professeur saisit (ou corrige) la note et l'appréciation d'un élève, sans copie en ligne. */
+    @PutMapping(
+            path = "/notation-directe",
+            produces = MediaType.APPLICATION_JSON_VALUE,
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
+    @ResponseStatus(HttpStatus.OK)
+    ParticipationExerciseResponseDTO noterDirectement(@RequestBody ParticipationExerciseRequestDTO participation);
+
     @GetMapping(
             path = "/exercise/{exerciseProgrammerId}/en-attente-correction",
             produces = MediaType.APPLICATION_JSON_VALUE

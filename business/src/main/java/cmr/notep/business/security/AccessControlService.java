@@ -202,6 +202,20 @@ public class AccessControlService {
                 .orElse(false);
     }
 
+    public static final String MSG_PROFIL_SANS_DROIT = "Vous êtes connecté avec votre profil élève ou parent : "
+            + "changez de profil pour publier, modifier ou gérer cette classe.";
+
+    /**
+     * Séparation des profils d'un compte multi-profils : une session ouverte avec le profil élève ou parent
+     * n'exerce AUCUN pouvoir d'enseignant ou de gestionnaire (publier, modérer, gérer la classe), même si le
+     * compte est par ailleurs professeur, créateur de la classe ou gestionnaire de l'établissement. Ne concerne
+     * que l'appelant lui-même (les vérifications portant sur un autre utilisateur ne changent pas).
+     */
+    public boolean sessionEleveOuParent(String userId) {
+        if (userId == null || !currentUser.isSelf(userId) || currentUser.isAdmin()) return false;
+        return currentUser.sessionRole().map(r -> "STUDENT".equals(r) || "PARENT".equals(r)).orElse(false);
+    }
+
     /**
      * Gestionnaire de la classe : modérateur principal, créateur, co-modérateur
      * (professeur_classes_moderees ou droit "peutModerer"), ou gestionnaire de
@@ -209,6 +223,7 @@ public class AccessControlService {
      */
     public boolean isClassManager(String classeId, String userId) {
         if (classeId == null || userId == null) return false;
+        if (sessionEleveOuParent(userId)) return false;
         ClassesEntity classe = classesRepository.findById(classeId).orElse(null);
         if (classe == null) return false;
         if (classe.getModerator() != null && userId.equals(classe.getModerator().getId())) return true;
@@ -271,6 +286,7 @@ public class AccessControlService {
 
     /** Peut publier dans la classe : gestionnaire ou titulaire du droit de publication. */
     public boolean canPublishInClass(String classeId, String userId) {
+        if (sessionEleveOuParent(userId)) return false;
         if (isClassManager(classeId, userId)) return true;
         return droitPublicationRepository.findByUtilisateurIdAndClasseId(userId, classeId)
                 .map(d -> d.isPeutPublier() || d.isPeutModerer())
@@ -442,6 +458,7 @@ public class AccessControlService {
     /** Professeur responsable d'un exercice programmé : programmateur, auteur, ou enseignant d'une classe de diffusion. */
     public boolean isExerciseProgrammeTeacher(ExerciseProgrammerEntity ep, String userId) {
         if (ep == null || userId == null) return false;
+        if (sessionEleveOuParent(userId)) return false;
         if (ep.getProgrammePar() != null && userId.equals(ep.getProgrammePar().getId())) return true;
         if (ep.getExercise() != null && ep.getExercise().getRedacteur() != null
                 && userId.equals(ep.getExercise().getRedacteur().getId())) return true;

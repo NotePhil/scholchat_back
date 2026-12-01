@@ -49,6 +49,13 @@ public class StartupSchemaPatcher implements ApplicationRunner {
         "CREATE INDEX IF NOT EXISTS idx_exercises_programmer_cours ON ressources.exercises_programmer(cours_id)",
         "CREATE INDEX IF NOT EXISTS idx_cours_programmer_classes_classe ON ressources.cours_programmer_classes(classe_id)",
         "CREATE INDEX IF NOT EXISTS idx_questions_reponses_exercise ON ressources.questions_reponses(exercise_id)",
+        // Trace du code d'établissement fourni à la création d'une classe (changeset 33) : ClassesEntity
+        // mappe cette colonne, sans elle toute lecture de classe échouerait.
+        "ALTER TABLE ressources.classes ADD COLUMN IF NOT EXISTS code_etablissement_utilise VARCHAR(255)",
+        // Profil (ELEVE / PARENT / PROFESSEUR) porté par la demande d'accès et par l'accès à la classe
+        // (changeset 34) : AccederEntity et DemandeAccesEntity mappent ces colonnes.
+        "ALTER TABLE ressources.acceder ADD COLUMN IF NOT EXISTS profil VARCHAR(20)",
+        "ALTER TABLE ressources.demandes_acces ADD COLUMN IF NOT EXISTS profil VARCHAR(20)",
         // Date de publication d'un événement (changeset 27-evenements-date-publication)
         "ALTER TABLE ressources.evenements ADD COLUMN IF NOT EXISTS date_publication TIMESTAMP",
         // Temps de lecture d'un chapitre (changeset 28-progression-chapitre-duree)

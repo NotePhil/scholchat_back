@@ -824,7 +824,8 @@ public class UtilisateursBusiness {
         addRoleToUser(saved.getId(), mapTypeToRole(utilisateur), false);
 
         accederBusiness.demanderAcces(saved.getId(), classe.getId(), classe.getCodeActivation(),
-                utilisateur instanceof Parents, null);
+                utilisateur instanceof Parents, null,
+                utilisateur instanceof Parents ? AccederBusiness.PROFIL_PARENT : AccederBusiness.PROFIL_ELEVE);
         log.info("Class sign-up: account {} created (awaiting approval) with access request to class {}",
                 saved.getId(), classe.getId());
         // Élève majeur : accusé de réception (sans identifiants, envoyés à l'approbation)
@@ -866,7 +867,8 @@ public class UtilisateursBusiness {
                             + "dès qu'elle sera acceptée.");
         }
         accederBusiness.demanderAcces(existant.getId(), classe.getId(), classe.getCodeActivation(),
-                demande.getClass() == Parents.class, null);
+                demande.getClass() == Parents.class, null,
+                demande.getClass() == Parents.class ? AccederBusiness.PROFIL_PARENT : AccederBusiness.PROFIL_ELEVE);
         log.info("Class sign-up: new access request for pending account {} to class {}", existant.getId(), classe.getId());
         if (demande.getClass() == Eleves.class) {
             inscriptionClasseService.envoyerAccuseInscriptionEleve(existant.getEmail(), existant.getPrenom(),
@@ -899,7 +901,8 @@ public class UtilisateursBusiness {
         if (dejaAcces || dejaEnAttente) {
             return false;
         }
-        accederBusiness.demanderAcces(compte.getId(), classe.getId(), classe.getCodeActivation(), estParent, null);
+        accederBusiness.demanderAcces(compte.getId(), classe.getId(), classe.getCodeActivation(), estParent, null,
+                estParent ? AccederBusiness.PROFIL_PARENT : AccederBusiness.PROFIL_ELEVE);
         return true;
     }
     public static final String STATUT_ROLE_ADDED = "ROLE_ADDED";
@@ -950,7 +953,8 @@ public class UtilisateursBusiness {
                 throw new SchoolException(SchoolErrorCode.DUPLICATE_RESOURCE,
                         "Votre demande de profil élève est déjà en attente d'approbation par le responsable de la classe.");
             }
-            accederBusiness.demanderAcces(userId, classeEleve.getId(), classeEleve.getCodeActivation(), false, null);
+            accederBusiness.demanderAcces(userId, classeEleve.getId(), classeEleve.getCodeActivation(), false, null,
+                    AccederBusiness.PROFIL_ELEVE);
             log.info("STUDENT role request renewed for user {} (class {})", userId, classeEleve.getId());
             Utilisateurs vue = mapUtilisateursEntityToModele(existingEntity);
             vue.setInscriptionStatut(STATUT_ROLE_PENDING_VALIDATION);
@@ -1005,7 +1009,8 @@ public class UtilisateursBusiness {
             addRoleToUser(userId, newRoleType, false);
             userRepo.insertEleveRole(userId, classeEleve.getNiveau() != null && !classeEleve.getNiveau().isBlank()
                     ? classeEleve.getNiveau() : "6eme");
-            accederBusiness.demanderAcces(userId, classeEleve.getId(), classeEleve.getCodeActivation(), false, null);
+            accederBusiness.demanderAcces(userId, classeEleve.getId(), classeEleve.getCodeActivation(), false, null,
+                    AccederBusiness.PROFIL_ELEVE);
             log.info("Added STUDENT role as INACTIVE (pending class approval, class {}) for user {}", classeEleve.getId(), userId);
             statut = STATUT_ROLE_PENDING_VALIDATION;
             EtatUtilisateur etat = existingEntity.getEtat();

@@ -25,8 +25,16 @@ public class AccederService implements AccederApi {
     private final AccederBusiness accederBusiness;
 
     @Override
-    public void demanderAcces(String utilisateurId, String classeId, String codeActivation, boolean estParent, String eleveAssocieId) {
+    public void demanderAcces(String utilisateurId, String classeId, String codeActivation, boolean estParent,
+                              String eleveAssocieId, String profil) {
         currentUser.requireSelfOrAdmin(utilisateurId);
+        // La demande est faite sous le profil ACTIF de la session (élève, parent, professeur), pas d'après les
+        // autres profils du compte. Le paramètre explicite ne sert qu'aux clients sans profil de session.
+        String profilDemande = currentUser.isSelf(utilisateurId)
+                ? currentUser.sessionRole().map(AccederBusiness::normaliserProfil).orElse(null) : null;
+        if (profilDemande == null) {
+            profilDemande = AccederBusiness.normaliserProfil(profil);
+        }
         // Demande pour un enfant : seulement un enfant rattaché ET mineur (sans compte) ; un enfant majeur
         // demande lui-même l'accès depuis son compte.
         if (estParent && eleveAssocieId != null && !eleveAssocieId.isBlank() && !currentUser.isAdmin()) {
@@ -40,7 +48,7 @@ public class AccederService implements AccederApi {
         }
         log.info("API - Demande d'accès de l'utilisateur {} à la classe {} (Parent: {}, Enfant: {})", 
                 utilisateurId, classeId, estParent, eleveAssocieId);
-        accederBusiness.demanderAcces(utilisateurId, classeId, codeActivation, estParent, eleveAssocieId);
+        accederBusiness.demanderAcces(utilisateurId, classeId, codeActivation, estParent, eleveAssocieId, profilDemande);
     }
 
     @Override
@@ -84,7 +92,10 @@ public class AccederService implements AccederApi {
         accessControl.requireSelfOrParentOrAdmin(utilisateurId);
         log.info("API - Obtenir les classes accessibles par l'utilisateur {}", utilisateurId);
         java.util.Set<String> lisibles = accessControl.classesLisiblesParParent(utilisateurId);
-        List<Classes> classes = accederBusiness.obtenirClassesAccessibles(utilisateurId);
+        // Compte multi-profils : en session élève ou parent, pas les classes de son profil professeur
+        String profilSession = currentUser.isSelf(utilisateurId)
+                ? currentUser.sessionRole().map(AccederBusiness::normaliserProfil).orElse(null) : null;
+        List<Classes> classes = accederBusiness.obtenirClassesAccessibles(utilisateurId, profilSession);
         // Parent d'un enfant majeur : seulement les classes dont le suivi est accepté
         return lisibles == null ? classes : classes.stream().filter(c -> lisibles.contains(c.getId())).toList();
     }

@@ -66,11 +66,42 @@ public class EvenementService implements EvenementApi {
         }
     }
 
+    /**
+     * Un événement a toujours une date de fin, postérieure à son début : sans elle son statut (en cours /
+     * terminé) ne peut pas être déterminé. Les événements créés avant cette règle sans date de fin restent
+     * lisibles (affichés « en cours ») mais doivent en recevoir une à leur prochaine modification.
+     */
+    private void exigerDateDeFin(Evenement evenement) {
+        if (evenement.getHeureDebut() == null) {
+            throw new cmr.notep.business.exceptions.SchoolException(
+                    cmr.notep.business.exceptions.enums.SchoolErrorCode.INVALID_INPUT, "La date de début est obligatoire");
+        }
+        if (evenement.getHeureFin() == null) {
+            throw new cmr.notep.business.exceptions.SchoolException(
+                    cmr.notep.business.exceptions.enums.SchoolErrorCode.INVALID_INPUT, "La date de fin est obligatoire");
+        }
+        if (!evenement.getHeureFin().isAfter(evenement.getHeureDebut())) {
+            throw new cmr.notep.business.exceptions.SchoolException(
+                    cmr.notep.business.exceptions.enums.SchoolErrorCode.INVALID_INPUT,
+                    "La date de fin doit être postérieure à la date de début");
+        }
+    }
+
+    private void exigerProfilPublication() {
+        if (accessControl.sessionEleveOuParent(currentUser.currentUserIdOpt().orElse(null))) {
+            throw cmr.notep.business.security.CurrentUserService.forbidden(
+                    cmr.notep.business.security.AccessControlService.MSG_PROFIL_SANS_DROIT);
+        }
+    }
+
     private void exigerAuteur(String eventId) {
         Evenement e = evenementBusiness.obtenirEvenementParId(eventId);
         if (!currentUser.isAdmin() && !currentUser.isSelf(e.getCreateurId())) {
             throw cmr.notep.business.security.CurrentUserService.forbidden("Seul l'auteur de l'événement peut le modifier.");
         }
+        // Compte multi-profils : ce qui a été publié comme professeur / gestionnaire ne se modifie pas depuis
+        // une session élève ou parent.
+        exigerProfilPublication();
     }
 
 
@@ -100,6 +131,8 @@ public class EvenementService implements EvenementApi {
     @Override
     public Evenement creerEvenement(@NonNull Evenement evenement) {
         currentUser.requireAuthenticated();
+        exigerProfilPublication();
+        exigerDateDeFin(evenement);
         if (!currentUser.isAdmin()) {
             evenement.setCreateurId(currentUser.requireUserId());
             if (evenement.getClassesIds() != null) evenement.getClassesIds().forEach(accessControl::requireClassTeacher);
@@ -226,6 +259,7 @@ public class EvenementService implements EvenementApi {
     @Override
     public Evenement mettreAJourEvenement(@NonNull String id, @NonNull Evenement evenement) {
         exigerAuteur(id);
+        exigerDateDeFin(evenement);
         if (!currentUser.isAdmin()) {
             evenement.setCreateurId(null);
             if (evenement.getClassesIds() != null) evenement.getClassesIds().forEach(accessControl::requireClassTeacher);

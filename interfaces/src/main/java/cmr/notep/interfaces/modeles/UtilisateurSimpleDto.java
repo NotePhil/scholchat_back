@@ -17,7 +17,13 @@ public class UtilisateurSimpleDto {
     private String nom;
     private String prenom;
     private String email;
+    /** Rôle du membre DANS la classe (profil de son accès) : ELEVE, PARENT, PROFESSEUR… */
     private String typeUtilisateur;
+    /** Droits effectifs dans la classe (table droit_publication) ; null hors liste des membres d'une classe. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean peutPublier;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean peutModerer;
 
     // Détails réservés aux gestionnaires de la classe
     @JsonInclude(JsonInclude.Include.NON_NULL)

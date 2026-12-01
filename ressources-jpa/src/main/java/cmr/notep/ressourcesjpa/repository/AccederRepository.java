@@ -29,9 +29,10 @@ public interface AccederRepository extends JpaRepository<AccederEntity, Long> {
 
     /**
      * Nombre d'ÉLÈVES membres de la classe (comptes ayant un profil élève, enfants gérés par un parent compris) ;
-     * les parents, professeurs et modérateurs ne comptent pas (restriction « élèves max » de l'offre).
+     * les parents, professeurs et modérateurs ne comptent pas, ni un compte multi-profils entré dans la classe sous un
+     * autre profil que élève (restriction « élèves max » de l'offre).
      */
     @Query(value = "SELECT COUNT(*) FROM ressources.acceder a JOIN ressources.eleves e ON e.eleves_id = a.utilisateur_id "
-            + "WHERE a.classe_id = :classeId", nativeQuery = true)
+            + "WHERE a.classe_id = :classeId AND COALESCE(a.profil, 'ELEVE') = 'ELEVE'", nativeQuery = true)
     long countElevesByClasseId(@Param("classeId") String classeId);
 }
