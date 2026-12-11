@@ -32,6 +32,7 @@ public class ExerciseProgrammerBusiness {
     private final UserSubtypeService userSubtypeService;
     private final DaoAccessorService daoAccessorService;
     private final NotificationService notificationService;
+    private final ExerciseBusiness exerciseBusiness;
 
     /** Programme sans diffuser (POST /exercises-programmer) ; renvoie la première programmation créée. */
     public ExerciseProgrammer programmerExercise(ExerciseProgrammer exerciseProgrammer) {
@@ -94,12 +95,22 @@ public class ExerciseProgrammerBusiness {
 
         String exerciseName = exerciseSource.getNom() != null ? exerciseSource.getNom() : "Exercice";
         String profName = professeur.getPrenom() + " " + professeur.getNom();
+        // Créer un instantané figé de l'exercice source pour que toute modification ultérieure de
+        // l'exercice de base n'impacte plus les programmations déjà créées.
+        ExerciseEntity exerciseSnapshot = Boolean.TRUE.equals(exerciseSource.getEstSnapshot())
+                ? exerciseSource
+                : exerciseBusiness.creerSnapshot(exerciseSource);
+        String baseExerciseId = Boolean.TRUE.equals(exerciseSource.getEstSnapshot())
+                ? (exerciseSource.getParentExerciseId() != null ? exerciseSource.getParentExerciseId() : exerciseSource.getId())
+                : exerciseSource.getId();
+
         java.util.Set<String> elevesNotifies = new java.util.HashSet<>();
         List<ExerciseProgrammer> crees = new ArrayList<>();
         for (java.util.Map.Entry<String, List<String>> groupe : classesParGroupe.entrySet()) {
             ExerciseProgrammerEntity entity = new ExerciseProgrammerEntity();
             entity.setId(UUID.randomUUID().toString());
-            entity.setExercise(exerciseSource);
+            entity.setExercise(exerciseSnapshot);
+            entity.setBaseExerciseId(baseExerciseId);
             entity.setProgrammePar(professeur);
             entity.setTypeAssignation(exerciseProgrammer.getTypeAssignation() != null
                     ? exerciseProgrammer.getTypeAssignation() : TypeAssignation.EXERCICE);
@@ -333,7 +344,7 @@ public class ExerciseProgrammerBusiness {
 
     public List<ExerciseProgrammer> obtenirExercisesProgrammesParExerciseId(String exerciseId) {
         return daoAccessorService.getRepository(ExerciseProgrammerRepository.class)
-                .findByExerciseId(exerciseId)
+                .findByBaseOrSourceExerciseId(exerciseId)
                 .stream()
                 .map(e -> dozerMapperBean.map(e, ExerciseProgrammer.class))
                 .collect(Collectors.toList());

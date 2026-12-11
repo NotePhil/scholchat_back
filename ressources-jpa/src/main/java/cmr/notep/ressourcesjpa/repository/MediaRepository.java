@@ -50,4 +50,6 @@ public interface MediaRepository extends JpaRepository<MediaEntity, String> {
     default Optional<MediaEntity> findByFilePathWithOwner(String filePath) {
         return findFirstByFilePathAndOwnerIdIsNotNullOrderByUploadedDateDesc(filePath);
     }
+
+    long countByFilePath(String filePath);
 }

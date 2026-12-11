@@ -17,7 +17,13 @@ import java.util.List;
 @AllArgsConstructor
 public class ExerciseProgrammerResponseDTO {
     private String id;
-    private String exerciseId;  // base exercise ID — needed for /questions/exercise/{exerciseId}
+    private String exerciseId;  // snapshot or source exercise ID — needed for /questions/exercise/{exerciseId}
+    /** Identifiant de l'exercice de base dans la bibliothèque du professeur. */
+    private String baseExerciseId;
+    /** Nouvel instantané disponible si l'exercice de base a été modifié après programmation. */
+    private String pendingExerciseId;
+    /** Date de la dernière mise à jour proposée aux élèves n'ayant pas encore soumis. */
+    private Date dateDerniereModification;
     private String nom;
     private String description;
     private Date dateCreation;

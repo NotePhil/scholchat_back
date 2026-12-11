@@ -64,6 +64,28 @@ public class RepondreService implements RepondreApi {
         );
     }
 
+    private RepondreResponseDTO mapModelToResponseDTO(Repondre r) {
+        String userId = r.getUtilisateurId() != null
+                ? r.getUtilisateurId()
+                : (r.getUtilisateur() != null ? r.getUtilisateur().getId() : null);
+        String qId = r.getQuestionId() != null
+                ? r.getQuestionId()
+                : (r.getQuestion() != null ? r.getQuestion().getId() : null);
+        return RepondreResponseDTO.builder()
+                .utilisateurId(userId)
+                .questionId(qId)
+                .note(r.getNote())
+                .appreciation(r.getAppreciation())
+                .reponseUtilisateur(r.getReponseUtilisateur())
+                .dateReponse(r.getDateReponse())
+                .estCorrecte(r.getEstCorrecte())
+                .utilisateurNom(r.getUtilisateur() != null ? r.getUtilisateur().getNom() : null)
+                .utilisateurPrenom(r.getUtilisateur() != null ? r.getUtilisateur().getPrenom() : null)
+                .questionIntitule(r.getQuestion() != null ? r.getQuestion().getIntitule() : null)
+                .exerciseNom(null)
+                .build();
+    }
+
     @Override
     public List<RepondreResponseDTO> obtenirReponsesParUtilisateur(String utilisateurId) {
         accessControl.requireSelfParentOrTeacher(utilisateurId);
@@ -72,11 +94,15 @@ public class RepondreService implements RepondreApi {
         java.util.Set<String> exercicesLisibles = lisibles == null ? null : accessControl.exercicesSourcesDesClasses(lisibles);
         return repondreBusiness.obtenirReponsesParUtilisateur(utilisateurId)
                 .stream()
-                .filter(r -> exercicesLisibles == null
-                        || exercicesLisibles.contains(accessControl.exerciceDeQuestion(r.getQuestionId())))
-                .map(r -> repondreMapper.toResponseDTO(
-                        dozerMapperBean.map(r, cmr.notep.ressourcesjpa.dao.RepondreEntity.class)
-                ))
+                .filter(r -> {
+                    if (exercicesLisibles == null) return true;
+                    String qId = r.getQuestionId() != null
+                            ? r.getQuestionId()
+                            : (r.getQuestion() != null ? r.getQuestion().getId() : null);
+                    String exId = accessControl.exerciceDeQuestion(qId);
+                    return exId != null && exercicesLisibles.contains(exId);
+                })
+                .map(this::mapModelToResponseDTO)
                 .collect(Collectors.toList());
     }
 

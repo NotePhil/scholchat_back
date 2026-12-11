@@ -136,6 +136,30 @@ public class NotificationService {
         }
         log.info("Exercise assigned notifications sent for {} classes", classeIds.size());
     }
+
+    /**
+     * Exercise updated after being programmed: notify students who have NOT submitted yet so they can accept
+     * and refresh the updated questions without affecting students who already submitted.
+     */
+    @Transactional
+    public void createExerciseUpdatedNotification(String exerciseProgrammerId, String exerciseName,
+                                                  String professorId, String professorName,
+                                                  Collection<String> studentIds) {
+        if (studentIds == null || studentIds.isEmpty()) return;
+        String nom = exerciseName != null && !exerciseName.isBlank() ? exerciseName : "Exercice";
+        String prof = professorName != null && !professorName.isBlank() ? professorName : "Votre professeur";
+        java.util.Set<String> notified = new java.util.HashSet<>();
+        for (String studentId : studentIds) {
+            if (studentId != null && !studentId.equals(professorId) && notified.add(studentId)) {
+                saveNotification(studentId, "EXERCISE_UPDATED", "Exercice modifié par le professeur",
+                        prof + " a mis à jour l'exercice « " + nom
+                                + " ». Ouvrez-le et cliquez sur « Accepter et actualiser » pour voir les modifications.",
+                        professorId, prof, exerciseProgrammerId, "EXERCISE");
+            }
+        }
+        log.info("Exercise updated notifications sent to {} unsubmitted students for programmation {}",
+                notified.size(), exerciseProgrammerId);
+    }
     
     @Transactional
     public void createActivityNotification(String eventId, String eventTitle, String creatorId, String creatorName, List<String> classeIds) {

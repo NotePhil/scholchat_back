@@ -24,6 +24,7 @@ public class ExerciseResponseDTO {
     private String restriction;
     private ListeNiveau niveau;
     private String redacteurId;
+    private Integer version;
     private List<CoursSummaryDTO> coursLies;
     private List<MatiereSummaryDTO> matieres;
     private List<QuestionReponseSummaryDTO> questions;

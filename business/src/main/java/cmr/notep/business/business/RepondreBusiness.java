@@ -124,11 +124,48 @@ public class RepondreBusiness {
         return dozerMapperBean.map(updatedEntity, Repondre.class);
     }
 
+    private Repondre mapToModel(RepondreEntity entity) {
+        String userId = entity.getUtilisateur() != null
+                ? entity.getUtilisateur().getId()
+                : (entity.getId() != null ? entity.getId().getUtilisateurId() : null);
+        String qId = entity.getQuestion() != null
+                ? entity.getQuestion().getId()
+                : (entity.getId() != null ? entity.getId().getQuestionId() : null);
+
+        cmr.notep.interfaces.modeles.Utilisateurs userModel = null;
+        if (entity.getUtilisateur() != null) {
+            userModel = new cmr.notep.interfaces.modeles.Utilisateurs();
+            userModel.setId(entity.getUtilisateur().getId());
+            userModel.setNom(entity.getUtilisateur().getNom());
+            userModel.setPrenom(entity.getUtilisateur().getPrenom());
+        }
+        cmr.notep.interfaces.modeles.QuestionReponse qModel = null;
+        if (entity.getQuestion() != null) {
+            qModel = cmr.notep.interfaces.modeles.QuestionReponse.builder()
+                    .id(entity.getQuestion().getId())
+                    .intitule(entity.getQuestion().getIntitule())
+                    .exerciseId(entity.getQuestion().getExercise() != null
+                            ? entity.getQuestion().getExercise().getId() : null)
+                    .build();
+        }
+        return Repondre.builder()
+                .utilisateurId(userId)
+                .questionId(qId)
+                .note(entity.getNote())
+                .appreciation(entity.getAppreciation())
+                .reponseUtilisateur(entity.getReponseUtilisateur())
+                .dateReponse(entity.getDateReponse())
+                .estCorrecte(entity.getEstCorrecte())
+                .utilisateur(userModel)
+                .question(qModel)
+                .build();
+    }
+
     public List<Repondre> obtenirReponsesParUtilisateur(String utilisateurId) {
         return daoAccessorService.getRepository(RepondreRepository.class)
                 .findByUtilisateurId(utilisateurId)
                 .stream()
-                .map(r -> dozerMapperBean.map(r, Repondre.class))
+                .map(this::mapToModel)
                 .collect(Collectors.toList());
     }
 
@@ -136,7 +173,7 @@ public class RepondreBusiness {
         return daoAccessorService.getRepository(RepondreRepository.class)
                 .findByQuestionId(questionId)
                 .stream()
-                .map(r -> dozerMapperBean.map(r, Repondre.class))
+                .map(this::mapToModel)
                 .collect(Collectors.toList());
     }
 
@@ -144,7 +181,7 @@ public class RepondreBusiness {
         return daoAccessorService.getRepository(RepondreRepository.class)
                 .findByExerciseId(exerciseId)
                 .stream()
-                .map(r -> dozerMapperBean.map(r, Repondre.class))
+                .map(this::mapToModel)
                 .collect(Collectors.toList());
     }
 
@@ -153,7 +190,7 @@ public class RepondreBusiness {
                 .findByUtilisateurIdAndQuestionId(utilisateurId, questionId)
                 .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Réponse introuvable"));
 
-        return dozerMapperBean.map(entity, Repondre.class);
+        return mapToModel(entity);
     }
 
     public void supprimerReponse(String utilisateurId, String questionId) {

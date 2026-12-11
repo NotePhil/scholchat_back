@@ -242,3 +242,10 @@ databaseChangeLog:
         - sqlFile:
             path: sql/migration-acces-profil.sql
             relativeToChangelogFile: false
+  - changeSet:
+      id: 35-exercise-versioning
+      author: db-init
+      changes:
+        - sqlFile:
+            path: sql/migration-exercise-versioning.sql
+            relativeToChangelogFile: false

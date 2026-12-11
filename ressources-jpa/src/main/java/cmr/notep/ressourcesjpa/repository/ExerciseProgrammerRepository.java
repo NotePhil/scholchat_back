@@ -24,6 +24,12 @@ public interface ExerciseProgrammerRepository extends JpaRepository<ExerciseProg
     
     @Query("SELECT ep FROM ExerciseProgrammerEntity ep WHERE ep.exercise.id = :exerciseId")
     List<ExerciseProgrammerEntity> findByExerciseId(@Param("exerciseId") String exerciseId);
+
+    @Query("SELECT ep FROM ExerciseProgrammerEntity ep WHERE ep.baseExerciseId = :baseExerciseId OR ep.exercise.id = :baseExerciseId")
+    List<ExerciseProgrammerEntity> findByBaseOrSourceExerciseId(@Param("baseExerciseId") String baseExerciseId);
+
+    @Query("SELECT ep FROM ExerciseProgrammerEntity ep WHERE ep.pendingExerciseId = :exerciseId")
+    List<ExerciseProgrammerEntity> findByPendingExerciseId(@Param("exerciseId") String exerciseId);
     
     @Query("SELECT ep FROM ExerciseProgrammerEntity ep WHERE ep.dateExoPrevue < :currentDate AND ep.etat = 'PUBLIE'")
     List<ExerciseProgrammerEntity> findExercisesToStart(@Param("currentDate") Date currentDate);
@@ -33,9 +39,23 @@ public interface ExerciseProgrammerRepository extends JpaRepository<ExerciseProg
             + "WHERE epc.classe_id IN (:classeIds)", nativeQuery = true)
     List<String> findIdsDansClasses(@Param("classeIds") java.util.Collection<String> classeIds);
 
-    /** Exercices (sources) programmés dans l'une des classes. */
-    @Query(value = "SELECT DISTINCT ep.source_exercise_id FROM ressources.exercises_programmer ep "
+    /** Exercices (sources + instantanés acceptés/proposés) programmés dans l'une des classes. */
+    @Query(value = "SELECT DISTINCT ex_id FROM ("
+            + "SELECT ep.source_exercise_id AS ex_id FROM ressources.exercises_programmer ep "
             + "JOIN ressources.exercise_programmer_classes epc ON epc.exercise_programmer_id = ep.id "
-            + "WHERE epc.classe_id IN (:classeIds)", nativeQuery = true)
+            + "WHERE epc.classe_id IN (:classeIds) "
+            + "UNION "
+            + "SELECT ep.pending_exercise_id AS ex_id FROM ressources.exercises_programmer ep "
+            + "JOIN ressources.exercise_programmer_classes epc ON epc.exercise_programmer_id = ep.id "
+            + "WHERE epc.classe_id IN (:classeIds) AND ep.pending_exercise_id IS NOT NULL "
+            + "UNION "
+            + "SELECT ep.base_exercise_id AS ex_id FROM ressources.exercises_programmer ep "
+            + "JOIN ressources.exercise_programmer_classes epc ON epc.exercise_programmer_id = ep.id "
+            + "WHERE epc.classe_id IN (:classeIds) AND ep.base_exercise_id IS NOT NULL "
+            + "UNION "
+            + "SELECT pe.exercise_snapshot_id AS ex_id FROM ressources.participer_exo pe "
+            + "JOIN ressources.exercise_programmer_classes epc ON epc.exercise_programmer_id = pe.exercise_programmer_id "
+            + "WHERE epc.classe_id IN (:classeIds) AND pe.exercise_snapshot_id IS NOT NULL"
+            + ") t WHERE ex_id IS NOT NULL", nativeQuery = true)
     List<String> findSourceExerciseIdsDansClasses(@Param("classeIds") java.util.Collection<String> classeIds);
 }

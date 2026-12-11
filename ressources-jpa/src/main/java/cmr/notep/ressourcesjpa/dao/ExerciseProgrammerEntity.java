@@ -60,4 +60,17 @@ public class ExerciseProgrammerEntity {
 
     @OneToMany(mappedBy = "exerciseProgrammer", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ParticiperExoEntity> participants = new ArrayList<>();
+
+    /** Identifiant de l'exercice de base dans la bibliothèque (même lorsque source_exercise_id est un instantané). */
+    @Column(name = "base_exercise_id")
+    private String baseExerciseId;
+
+    /** Nouvel instantané disponible si l'exercice de base a été modifié après programmation. */
+    @Column(name = "pending_exercise_id")
+    private String pendingExerciseId;
+
+    /** Date de la dernière mise à jour proposée aux élèves n'ayant pas encore soumis. */
+    @Column(name = "date_derniere_modification")
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date dateDerniereModification;
 }

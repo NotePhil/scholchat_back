@@ -62,4 +62,16 @@ public class ExerciseEntity {
 
     @OneToMany(mappedBy = "exercise", fetch = FetchType.LAZY)
     private List<ExerciseProgrammerEntity> exercisesProgrammes = new ArrayList<>();
+
+    /** Vrai pour un instantané figé lié à une programmation (masqué de la bibliothèque du professeur). */
+    @Column(name = "est_snapshot", nullable = false)
+    private Boolean estSnapshot = false;
+
+    /** Pour un instantané : identifiant de l'exercice de base dont il est issu. */
+    @Column(name = "parent_exercise_id")
+    private String parentExerciseId;
+
+    /** Numéro de version incrémenté à chaque modification de l'exercice de base. */
+    @Column(name = "version", nullable = false)
+    private Integer version = 1;
 }

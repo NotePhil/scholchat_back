@@ -92,4 +92,15 @@ public class ParticipationExerciseService implements ParticipationExerciseApi {
                 utilisateurId, exerciseProgrammerId);
         participationExerciseBusiness.supprimerParticipation(utilisateurId, exerciseProgrammerId);
     }
+
+    @Override
+    public ParticipationExerciseResponseDTO accepterMiseAJourExercise(String exerciseProgrammerId, String utilisateurId) {
+        String targetUserId = (utilisateurId != null && !utilisateurId.isBlank())
+                ? utilisateurId
+                : currentUser.requireUserId();
+        accessControl.requireSelfOrMinorChild(targetUserId);
+        log.info("Acceptation de la mise à jour de l'exercice programmé {} par l'utilisateur {}",
+                exerciseProgrammerId, targetUserId);
+        return participationExerciseBusiness.accepterMiseAJourExercise(exerciseProgrammerId, targetUserId);
+    }
 }

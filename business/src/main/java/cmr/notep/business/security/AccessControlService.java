@@ -480,8 +480,18 @@ public class AccessControlService {
     /** Professeur responsable d'au moins un exercice programmé à partir de cet exercice (ou son auteur). */
     public boolean isTeacherOfExercise(String exerciseId, String userId) {
         if (isExerciseAuthor(exerciseId, userId)) return true;
-        for (ExerciseProgrammerEntity ep : exerciseProgrammerRepository.findByExerciseId(exerciseId)) {
+        for (ExerciseProgrammerEntity ep : exerciseProgrammerRepository.findByBaseOrSourceExerciseId(exerciseId)) {
             if (isExerciseProgrammeTeacher(ep, userId)) return true;
+        }
+        for (ExerciseProgrammerEntity ep : exerciseProgrammerRepository.findByPendingExerciseId(exerciseId)) {
+            if (isExerciseProgrammeTeacher(ep, userId)) return true;
+        }
+        // Si exerciseId est un instantané, vérifier aussi les droits sur l'exercice de base parent
+        String parentId = exerciseRepository.findById(exerciseId)
+                .map(ExerciseEntity::getParentExerciseId)
+                .orElse(null);
+        if (parentId != null && !parentId.equals(exerciseId)) {
+            return isTeacherOfExercise(parentId, userId);
         }
         return false;
     }

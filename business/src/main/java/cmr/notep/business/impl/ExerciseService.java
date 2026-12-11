@@ -4,6 +4,7 @@ import cmr.notep.business.business.ExerciseBusiness;
 
 import cmr.notep.business.business.mappers.ExerciseMapper;
 import cmr.notep.interfaces.api.ExerciseApi;
+import cmr.notep.interfaces.dto.ExerciseCompleteUpdateDTO;
 import cmr.notep.interfaces.dto.ExerciseRequestDTO;
 import cmr.notep.interfaces.dto.ExerciseResponseDTO;
 import cmr.notep.interfaces.modeles.Exercise;
@@ -69,6 +70,15 @@ public class ExerciseService implements ExerciseApi {
         Exercise updatedExercise = exerciseBusiness.mettreAJourExercise(exerciseId, exercise);
         ExerciseEntity exerciseEntity = exerciseBusiness.obtenirExerciseEntityParId(updatedExercise.getId());
         return exerciseMapper.toResponseDTO(exerciseEntity);
+    }
+
+    @Override
+    public ExerciseResponseDTO mettreAJourExerciseComplet(@NonNull String exerciseId,
+                                                          @NonNull ExerciseCompleteUpdateDTO request) {
+        accessControl.requireExerciseAuthor(exerciseId);
+        log.info("Mise à jour complète de l'exercice: {} (notifierEleves={})", exerciseId, request.getNotifierEleves());
+        ExerciseEntity updated = exerciseBusiness.mettreAJourExerciseComplet(exerciseId, request);
+        return exerciseMapper.toResponseDTO(updated);
     }
 
     @Override

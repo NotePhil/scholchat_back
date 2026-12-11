@@ -80,6 +80,7 @@ public class ExerciseProgrammerMapper {
                 .dateDebut(participation.getDateDebut())
                 .dateFin(participation.getDateFin())
                 .dateSoumission(participation.getDateSoumission())
+                .exerciseSnapshotId(participation.getExerciseSnapshotId())
                 .build();
     }
     public ExerciseProgrammerResponseDTO toResponseDTO(ExerciseProgrammerEntity entity) {
@@ -87,7 +88,11 @@ public class ExerciseProgrammerMapper {
 
         ExerciseProgrammerResponseDTO responseDTO = ExerciseProgrammerResponseDTO.builder()
                 .id(entity.getId())
-                .exerciseId(source.getId())  // expose the base exercise ID for the frontend
+                .exerciseId(source.getId())  // expose snapshot/source exercise ID for /questions/exercise/{id}
+                .baseExerciseId(entity.getBaseExerciseId() != null ? entity.getBaseExerciseId()
+                        : (source.getParentExerciseId() != null ? source.getParentExerciseId() : source.getId()))
+                .pendingExerciseId(entity.getPendingExerciseId())
+                .dateDerniereModification(entity.getDateDerniereModification())
                 .nom(source.getNom())
                 .description(source.getDescription())
                 .dateCreation(source.getDateCreation())

@@ -14,6 +14,7 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class QuestionReponseRequestDTO {
+    private String id;
     private String intitule;
     private String reponse;
     private TypeQuestion typeQuestion;

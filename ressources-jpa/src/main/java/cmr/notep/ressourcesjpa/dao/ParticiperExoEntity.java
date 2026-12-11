@@ -47,4 +47,8 @@ public class ParticiperExoEntity {
     @Column(name = "date_soumission")
     @Temporal(TemporalType.TIMESTAMP)
     private Date dateSoumission;
+
+    /** Instantané exact de l'exercice (exercises.id) accepté ou soumis par cet élève. */
+    @Column(name = "exercise_snapshot_id")
+    private String exerciseSnapshotId;
 }

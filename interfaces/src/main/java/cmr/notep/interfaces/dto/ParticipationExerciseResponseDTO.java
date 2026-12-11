@@ -27,4 +27,6 @@ public class ParticipationExerciseResponseDTO {
     private Date dateDebut;
     private Date dateFin;
     private Date dateSoumission;
+    /** Instantané exact de l'exercice sur lequel l'élève travaille ou a soumis sa copie. */
+    private String exerciseSnapshotId;
 }

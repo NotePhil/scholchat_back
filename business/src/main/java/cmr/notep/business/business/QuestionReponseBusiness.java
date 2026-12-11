@@ -29,6 +29,7 @@ public class QuestionReponseBusiness {
 
     private final DaoAccessorService daoAccessorService;
     private final MediaService mediaService;
+    private final ExerciseBusiness exerciseBusiness;
 
     // A question attachment is either an image or a PDF document — no video, no arbitrary files.
     private static final Set<String> ALLOWED_QUESTION_MEDIA_CONTENT_TYPES = Set.of("application/pdf");
@@ -43,14 +44,18 @@ public class QuestionReponseBusiness {
                 .findById(exerciseId)
                 .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Exercice introuvable"));
 
-        // Des copies ont déjà été rendues : une nouvelle question ne faisait pas partie de ce que les élèves
-        // ont traité et fausserait les corrections. On peut encore corriger une réponse ou retirer une question.
-        if (!daoAccessorService.getRepository(cmr.notep.ressourcesjpa.repository.RepondreRepository.class)
-                .findByExerciseId(exerciseId).isEmpty()) {
+        // Empêcher la modification directe d'un instantané figé déjà programmé.
+        if (Boolean.TRUE.equals(exercise.getEstSnapshot())) {
             throw new SchoolException(SchoolErrorCode.INVALID_STATE,
-                    "Des élèves ont déjà répondu à cet exercice : vous ne pouvez plus y ajouter de question. "
-                            + "Vous pouvez modifier la réponse attendue ou retirer une question ; pour de nouvelles "
-                            + "questions, créez un nouvel exercice.");
+                    "Impossible d'ajouter une question sur un instantané figé ; modifiez l'exercice de base.");
+        }
+        // Si des copies legacy sont encore rattachées directement à l'exercice de base, on les fige dans
+        // un instantané afin de permettre l'ajout de questions sur l'exercice de base sans fausser les copies déjà rendues.
+        if (!daoAccessorService.getRepository(cmr.notep.ressourcesjpa.repository.RepondreRepository.class)
+                .findByExerciseId(exerciseId).isEmpty()
+                || !daoAccessorService.getRepository(cmr.notep.ressourcesjpa.repository.ExerciseProgrammerRepository.class)
+                .findByExerciseId(exerciseId).isEmpty()) {
+            exerciseBusiness.detacherProgrammationsExistantes(exercise, true);
         }
 
         QuestionReponseEntity entity = new QuestionReponseEntity();
@@ -318,13 +323,17 @@ public class QuestionReponseBusiness {
                 .findById(questionId)
                 .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Question introuvable"));
 
-        // Clean up the underlying S3 objects before the cascade delete removes the media rows
+        // Clean up the underlying S3 objects only if no snapshot/other question still references the same filePath
         if (question.getMedias() != null) {
+            cmr.notep.ressourcesjpa.repository.MediaRepository mediaRepo =
+                    daoAccessorService.getRepository(cmr.notep.ressourcesjpa.repository.MediaRepository.class);
             question.getMedias().forEach(media -> {
-                try {
-                    mediaService.deleteMedia(media.getFilePath());
-                } catch (Exception ex) {
-                    log.warn("Could not delete S3 object for question media {}: {}", media.getId(), ex.getMessage());
+                if (media.getFilePath() != null && mediaRepo.countByFilePath(media.getFilePath()) <= 1) {
+                    try {
+                        mediaService.deleteMedia(media.getFilePath());
+                    } catch (Exception ex) {
+                        log.warn("Could not delete S3 object for question media {}: {}", media.getId(), ex.getMessage());
+                    }
                 }
             });
         }

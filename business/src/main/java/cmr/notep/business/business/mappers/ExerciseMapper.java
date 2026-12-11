@@ -63,6 +63,7 @@ public class ExerciseMapper {
                 .restriction(entity.getRestriction())
                 .niveau(entity.getNiveau())
                 .redacteurId(entity.getRedacteur().getId())
+                .version(entity.getVersion() != null ? entity.getVersion() : 1)
                 .coursLies(coursSummaryList)
                 .matieres(matiereSummaryList)
                 .questions(questionSummaryList)

@@ -83,4 +83,18 @@ public interface ParticipationExerciseApi {
             @PathVariable String utilisateurId,
             @PathVariable String exerciseProgrammerId
     );
+
+    /**
+     * L'élève (ou le parent d'un mineur) n'ayant pas encore soumis accepte la mise à jour d'un exercice
+     * programmé modifié par le professeur ; sa participation bascule sur le nouvel instantané.
+     */
+    @PostMapping(
+            path = "/{exerciseProgrammerId}/accepter-mise-a-jour",
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    @ResponseStatus(HttpStatus.OK)
+    ParticipationExerciseResponseDTO accepterMiseAJourExercise(
+            @PathVariable String exerciseProgrammerId,
+            @RequestParam(required = false) String utilisateurId
+    );
 }

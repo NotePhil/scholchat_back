@@ -1,5 +1,6 @@
 package cmr.notep.interfaces.api;
 
+import cmr.notep.interfaces.dto.ExerciseCompleteUpdateDTO;
 import cmr.notep.interfaces.dto.ExerciseRequestDTO;
 import cmr.notep.interfaces.dto.ExerciseResponseDTO;
 import cmr.notep.modele.EtatCours;
@@ -42,6 +43,19 @@ public interface ExerciseApi {
     )
     @ResponseStatus(HttpStatus.OK)
     ExerciseResponseDTO mettreAJourExercise(@NonNull @PathVariable String exerciseId, @NonNull @RequestBody ExerciseRequestDTO exercise);
+
+    /**
+     * Mise à jour complète d'un exercice de base (métadonnées, matières, questions) sans impacter les
+     * programmations déjà soumises ; peut notifier les élèves n'ayant pas encore soumis une programmation active.
+     */
+    @PutMapping(
+            path = "/{exerciseId}/complet",
+            produces = MediaType.APPLICATION_JSON_VALUE,
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
+    @ResponseStatus(HttpStatus.OK)
+    ExerciseResponseDTO mettreAJourExerciseComplet(@NonNull @PathVariable String exerciseId,
+                                                   @NonNull @RequestBody ExerciseCompleteUpdateDTO request);
 
     @DeleteMapping(
             path = "/{exerciseId}",

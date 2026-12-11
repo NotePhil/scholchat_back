@@ -73,8 +73,11 @@ public class ParticipationExerciseBusiness {
         participation.setEtatSoumission(requestDTO.getEtatSoumission() != null 
             ? requestDTO.getEtatSoumission() 
             : cmr.notep.modele.EtatSoumission.EN_COURS);
+        if (exerciseProgrammer.getExercise() != null) {
+            participation.setExerciseSnapshotId(exerciseProgrammer.getExercise().getId());
+        }
         if (estUneSoumission(participation.getEtatSoumission())) {
-            autoCorrigerQuestionsObjectives(requestDTO.getUtilisateurId(), exerciseProgrammer);
+            autoCorrigerQuestionsObjectives(requestDTO.getUtilisateurId(), exerciseProgrammer, participation.getExerciseSnapshotId());
             participation.setEtatSoumission(EtatSoumission.EN_ATTENTE_CORRECTION);
         }
         participation.setDateSoumission(new Date());
@@ -114,10 +117,15 @@ public class ParticipationExerciseBusiness {
         if (soumission || EtatSoumission.EN_COURS.equals(requestDTO.getEtatSoumission())) {
             verifierDateLimite(participation.getExerciseProgrammer());
         }
+        if (participation.getExerciseSnapshotId() == null && participation.getExerciseProgrammer() != null
+                && participation.getExerciseProgrammer().getExercise() != null) {
+            participation.setExerciseSnapshotId(participation.getExerciseProgrammer().getExercise().getId());
+        }
         if (soumission) {
             // L'élève rend sa copie (le web/mobile envoient SOUMIS) : les QCM / Vrai-Faux sont corrigés
             // automatiquement et la copie part dans la liste « à corriger » du professeur.
-            autoCorrigerQuestionsObjectives(requestDTO.getUtilisateurId(), participation.getExerciseProgrammer());
+            autoCorrigerQuestionsObjectives(requestDTO.getUtilisateurId(), participation.getExerciseProgrammer(),
+                    participation.getExerciseSnapshotId());
             participation.setEtatSoumission(EtatSoumission.EN_ATTENTE_CORRECTION);
         } else if (requestDTO.getEtatSoumission() != null) {
             participation.setEtatSoumission(requestDTO.getEtatSoumission());
@@ -289,6 +297,53 @@ public class ParticipationExerciseBusiness {
         return mapToResponseDTO(saved);
     }
 
+    /**
+     * L'élève n'ayant pas encore soumis accepte la mise à jour d'un exercice programmé modifié par le professeur :
+     * sa participation est rattachée au nouvel instantané ({@code pendingExerciseId}) pour que son interface
+     * affiche les questions mises à jour.
+     */
+    public ParticipationExerciseResponseDTO accepterMiseAJourExercise(String exerciseProgrammerId, String utilisateurId) {
+        UtilisateursEntity utilisateur = daoAccessorService.getRepository(UtilisateursRepository.class)
+                .findById(utilisateurId)
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Utilisateur introuvable"));
+        ExerciseProgrammerEntity ep = daoAccessorService.getRepository(ExerciseProgrammerRepository.class)
+                .findById(exerciseProgrammerId)
+                .orElseThrow(() -> new SchoolException(SchoolErrorCode.NOT_FOUND, "Exercice programmé introuvable"));
+
+        verifierDateLimite(ep);
+
+        if (ep.getPendingExerciseId() == null || ep.getPendingExerciseId().isBlank()) {
+            throw new SchoolException(SchoolErrorCode.INVALID_STATE,
+                    "Aucune mise à jour n'est disponible pour cet exercice.");
+        }
+
+        ParticiperExoRepository repository = daoAccessorService.getRepository(ParticiperExoRepository.class);
+        ParticiperExoEntity participation = repository
+                .findByUtilisateurIdAndExerciseProgrammerId(utilisateurId, exerciseProgrammerId)
+                .orElse(null);
+
+        if (participation != null && participation.getEtatSoumission() != null
+                && participation.getEtatSoumission() != EtatSoumission.EN_COURS) {
+            throw new SchoolException(SchoolErrorCode.INVALID_STATE,
+                    "Vous avez déjà soumis cet exercice : votre copie reste inchangée.");
+        }
+
+        if (participation == null) {
+            participation = new ParticiperExoEntity();
+            participation.setId(new ParticiperExoId(utilisateurId, exerciseProgrammerId));
+            participation.setUtilisateur(utilisateur);
+            participation.setExerciseProgrammer(ep);
+            participation.setEtatSoumission(EtatSoumission.EN_COURS);
+            participation.setDateDebut(new Date());
+            participation.setDateSoumission(new Date());
+        }
+        participation.setExerciseSnapshotId(ep.getPendingExerciseId());
+        ParticiperExoEntity saved = repository.save(participation);
+        log.info("Utilisateur {} a accepté la mise à jour ({}) de l'exercice programmé {}",
+                utilisateurId, ep.getPendingExerciseId(), exerciseProgrammerId);
+        return mapToResponseDTO(saved);
+    }
+
     public void supprimerParticipation(String utilisateurId, String exerciseProgrammerId) {
         log.info("Suppression de la participation de l'utilisateur {} à l'exercice {}",
                 utilisateurId, exerciseProgrammerId);
@@ -334,11 +389,15 @@ public class ParticipationExerciseBusiness {
      * (texte du choix, ou son id) est comparée au(x) choix correct(s), à défaut à la réponse attendue
      * de la question. Pose estCorrecte et la note « obtenus/max » ; le professeur peut ensuite corriger.
      */
-    private void autoCorrigerQuestionsObjectives(String utilisateurId, ExerciseProgrammerEntity prog) {
+    private void autoCorrigerQuestionsObjectives(String utilisateurId, ExerciseProgrammerEntity prog,
+                                                 String exerciseSnapshotId) {
         try {
-            if (prog == null || prog.getExercise() == null) return;
+            String targetExerciseId = (exerciseSnapshotId != null && !exerciseSnapshotId.isBlank())
+                    ? exerciseSnapshotId
+                    : (prog != null && prog.getExercise() != null ? prog.getExercise().getId() : null);
+            if (targetExerciseId == null) return;
             RepondreRepository repondreRepository = daoAccessorService.getRepository(RepondreRepository.class);
-            for (RepondreEntity r : repondreRepository.findByUtilisateurIdAndExerciseId(utilisateurId, prog.getExercise().getId())) {
+            for (RepondreEntity r : repondreRepository.findByUtilisateurIdAndExerciseId(utilisateurId, targetExerciseId)) {
                 QuestionReponseEntity q = r.getQuestion();
                 if (q == null || r.getEstCorrecte() != null) continue;
                 if (q.getTypeQuestion() != TypeQuestion.QCM && q.getTypeQuestion() != TypeQuestion.VRAI_FAUX) continue;
@@ -388,6 +447,7 @@ public class ParticipationExerciseBusiness {
                 .dateDebut(participation.getDateDebut())
                 .dateFin(participation.getDateFin())
                 .dateSoumission(participation.getDateSoumission())
+                .exerciseSnapshotId(participation.getExerciseSnapshotId())
                 .build();
     }
 }
